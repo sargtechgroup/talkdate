@@ -79,7 +79,7 @@ function createDemoCanvasStream(name = 'You') {
     ctx.fillText(`${name} (Virtual Camera)`, 320, 310);
     ctx.fillStyle = '#fda4af';
     ctx.font = '16px Inter, sans-serif';
-    ctx.fillText('Live WebRTC Video Dating Stream Active', 320, 344);
+    ctx.fillText('Live Video Dating Stream Active', 320, 344);
   };
 
   draw();
@@ -105,17 +105,17 @@ export default function VideoDatingView({
   const [partnerMatch, setPartnerMatch] = useState(null);
   const [camEnabled, setCamEnabled] = useState(true);
   const [micEnabled, setMicEnabled] = useState(true);
-  const [facingMode, setFacingMode] = useState('user'); // 'user' | 'environment'
+  const [facingMode, setFacingMode] = useState('user');
   const [usingVirtualCam, setUsingVirtualCam] = useState(false);
-  const [rtcStatus, setRtcStatus] = useState('idle'); // idle | connecting | connected | failed
+  const [rtcStatus, setRtcStatus] = useState('idle'); // idle | connecting | connected | relay
   const [remoteHasVideo, setRemoteHasVideo] = useState(false);
+  const [remoteRelayFrame, setRemoteRelayFrame] = useState('');
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [timeLeft, setTimeLeft] = useState(300);
   const [floatingReactions, setFloatingReactions] = useState([]);
   const [sparkSent, setSparkSent] = useState(false);
   const [mutualSpark, setMutualSpark] = useState(false);
 
-  // Host custom event modal
   const [showHostModal, setShowHostModal] = useState(false);
   const [newEventTitle, setNewEventTitle] = useState('');
   const [newEventScope, setNewEventScope] = useState('All Canada');
@@ -127,6 +127,11 @@ export default function VideoDatingView({
   const pcRef = useRef(null);
   const pendingIceRef = useRef([]);
   const activeEventRef = useRef(null);
+  const roomIdRef = useRef(null);
+  const signalChainRef = useRef(Promise.resolve());
+  const relaySendTimerRef = useRef(null);
+  const relayFallbackTimeoutRef = useRef(null);
+  const rtcConnectedRef = useRef(false);
 
   useEffect(() => {
     activeEventRef.current = activeEvent;
@@ -153,7 +158,6 @@ export default function VideoDatingView({
     };
   }, []);
 
-  // Re-attach local & remote video elements whenever roomState/partner mounts them
   useEffect(() => {
     if (localVideoRef.current && localStreamRef.current) {
       localVideoRef.current.srcObject = localStreamRef.current;
@@ -162,7 +166,7 @@ export default function VideoDatingView({
   }, [activeEvent, roomState]);
 
   useEffect(() => {
-    if (remoteVideoRef.current && remoteStreamRef.current) {
+    if (remoteVideoRef.current && remoteStreamRef.current && remoteHasVideo) {
       remoteVideoRef.current.srcObject = remoteStreamRef.current;
       remoteVideoRef.current
         .play()
@@ -171,7 +175,6 @@ export default function VideoDatingView({
     }
   }, [roomState, partner, remoteHasVideo]);
 
-  // Countdown timer when connected
   useEffect(() => {
     if (roomState !== 'connected') return;
     const timer = setInterval(() => {
@@ -184,6 +187,42 @@ export default function VideoDatingView({
     if (wsRef.current && wsRef.current.readyState === 1) {
       wsRef.current.send(JSON.stringify(payload));
     }
+  }
+
+  function stopRelaySender() {
+    if (relaySendTimerRef.current) {
+      clearInterval(relaySendTimerRef.current);
+      relaySendTimerRef.current = null;
+    }
+    if (relayFallbackTimeoutRef.current) {
+      clearTimeout(relayFallbackTimeoutRef.current);
+      relayFallbackTimeoutRef.current = null;
+    }
+  }
+
+  // Automatic WSS Video Relay Fallback when strict cellular/NAT blocks direct WebRTC P2P
+  function startRelaySender(targetRoomId) {
+    if (relaySendTimerRef.current || rtcConnectedRef.current) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 240;
+    const ctx = canvas.getContext('2d');
+
+    relaySendTimerRef.current = setInterval(() => {
+      if (rtcConnectedRef.current || roomIdRef.current !== targetRoomId) {
+        stopRelaySender();
+        return;
+      }
+      const videoEl = localVideoRef.current;
+      if (!videoEl || videoEl.readyState < 2) return;
+      try {
+        ctx.drawImage(videoEl, 0, 0, 320, 240);
+        const frame = canvas.toDataURL('image/jpeg', 0.55);
+        sendWs({ type: 'video_frame', roomId: targetRoomId, frame });
+      } catch {
+        // ignore transient frame error
+      }
+    }, 140); // ~7 FPS smooth fallback over HTTPS/WSS
   }
 
   async function startLocalMedia(desiredFacing = facingMode, forceRestart = false) {
@@ -221,12 +260,14 @@ export default function VideoDatingView({
         localVideoRef.current.srcObject = demoStream;
         localVideoRef.current.play().catch(() => {});
       }
-      showToast('Camera unavailable — Virtual WebRTC Camera enabled so you can still connect!');
+      showToast('Camera unavailable — Virtual Camera enabled so you can still connect!');
       return demoStream;
     }
   }
 
   function closePeerConnection() {
+    stopRelaySender();
+    rtcConnectedRef.current = false;
     pendingIceRef.current = [];
     if (pcRef.current) {
       pcRef.current.onicecandidate = null;
@@ -237,6 +278,7 @@ export default function VideoDatingView({
     }
     remoteStreamRef.current = null;
     setRemoteHasVideo(false);
+    setRemoteRelayFrame('');
     setRtcStatus('idle');
     setAutoplayBlocked(false);
     if (remoteVideoRef.current) {
@@ -246,6 +288,7 @@ export default function VideoDatingView({
 
   function cleanupMediaAndRtc() {
     closePeerConnection();
+    roomIdRef.current = null;
     if (localStreamRef.current) {
       if (localStreamRef.current._demoInterval) {
         clearInterval(localStreamRef.current._demoInterval);
@@ -272,6 +315,7 @@ export default function VideoDatingView({
 
   async function setupPeerConnection(activeRoomId, isInitiator) {
     closePeerConnection();
+    roomIdRef.current = activeRoomId;
     setRtcStatus('connecting');
     const stream = await startLocalMedia();
     const pc = new RTCPeerConnection(ICE_CONFIG);
@@ -311,10 +355,26 @@ export default function VideoDatingView({
 
     pc.onconnectionstatechange = () => {
       const st = pc.connectionState;
-      if (st === 'connected') setRtcStatus('connected');
-      else if (st === 'failed' || st === 'disconnected') setRtcStatus('failed');
-      else if (st === 'connecting') setRtcStatus('connecting');
+      if (st === 'connected') {
+        rtcConnectedRef.current = true;
+        stopRelaySender();
+        setRtcStatus('connected');
+      } else if (st === 'failed' || st === 'disconnected') {
+        rtcConnectedRef.current = false;
+        setRtcStatus('relay');
+        startRelaySender(activeRoomId);
+      } else if (st === 'connecting') {
+        setRtcStatus('connecting');
+      }
     };
+
+    // If WebRTC P2P hasn't connected within 4.5s (e.g. cellular symmetric NAT), automatically activate WSS live video relay
+    relayFallbackTimeoutRef.current = setTimeout(() => {
+      if (!rtcConnectedRef.current && roomIdRef.current === activeRoomId) {
+        setRtcStatus('relay');
+        startRelaySender(activeRoomId);
+      }
+    }, 4500);
 
     if (isInitiator) {
       const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
@@ -323,66 +383,85 @@ export default function VideoDatingView({
     }
   }
 
-  // Subscribe directly to EVERY WebSocket message (no React state batching drops!)
+  // Strictly serialize all signaling messages so partner_found & webrtc_offer NEVER race!
   useEffect(() => {
     if (!subscribeWs) return;
-    const unsubscribe = subscribeWs(async (msg) => {
-      if (msg.type === 'waiting_for_partner') {
-        setRoomState('waiting');
-      } else if (msg.type === 'partner_found') {
-        setRoomId(msg.roomId);
-        setPartner(msg.partner);
-        setPartnerMatch(msg.matchPotential);
-        setRoomState('connected');
-        setSparkSent(false);
-        setMutualSpark(false);
-        setTimeLeft(activeEventRef.current?.roundSeconds || 300);
-        showToast(`Connected face-to-face with @${msg.partner.screenName}!`);
-        await setupPeerConnection(msg.roomId, msg.initiator);
-      } else if (msg.type === 'webrtc_offer') {
-        if (!pcRef.current) {
-          await setupPeerConnection(msg.roomId, false);
+    const unsubscribe = subscribeWs((msg) => {
+      // Handle high-frequency relay video frames immediately outside the signaling queue
+      if (msg.type === 'video_frame') {
+        if (!rtcConnectedRef.current && msg.frame) {
+          setRemoteRelayFrame(msg.frame);
+          setRtcStatus('relay');
         }
-        await pcRef.current.setRemoteDescription(new RTCSessionDescription(msg.offer));
-        await flushPendingIce();
-        const answer = await pcRef.current.createAnswer();
-        await pcRef.current.setLocalDescription(answer);
-        sendWs({ type: 'webrtc_answer', roomId: msg.roomId, answer });
-      } else if (msg.type === 'webrtc_answer') {
-        if (pcRef.current) {
-          await pcRef.current.setRemoteDescription(new RTCSessionDescription(msg.answer));
-          await flushPendingIce();
-        }
-      } else if (msg.type === 'webrtc_ice') {
-        if (msg.candidate) {
-          if (pcRef.current && pcRef.current.remoteDescription) {
-            try {
-              await pcRef.current.addIceCandidate(new RTCIceCandidate(msg.candidate));
-            } catch {
-              // ignore
-            }
-          } else {
-            pendingIceRef.current.push(msg.candidate);
-          }
-        }
-      } else if (msg.type === 'partner_left') {
-        closePeerConnection();
-        setPartner(null);
-        setRoomState('lobby');
-        showToast('Your video date partner left. Click "Find Face-to-Face Match" for your next date!');
-      } else if (msg.type === 'video_reaction') {
-        const id = `${Date.now()}-${Math.random()}`;
-        const left = 18 + Math.random() * 64;
-        setFloatingReactions((prev) => [...prev, { id, emoji: msg.emoji, fromName: msg.fromName, left }]);
-        setTimeout(() => {
-          setFloatingReactions((prev) => prev.filter((r) => r.id !== id));
-        }, 2700);
-      } else if (msg.type === 'partner_sparked') {
-        showToast(`${msg.fromName} sent you a Spark ❤️ during this video date!`);
-      } else if (msg.type === 'mutual_video_spark') {
-        setMutualSpark(true);
-        showToast('Mutual Video Spark! You are now matched and can chat anytime!');
+        return;
       }
+
+      signalChainRef.current = signalChainRef.current
+        .then(async () => {
+          if (msg.type === 'waiting_for_partner') {
+            setRoomState('waiting');
+          } else if (msg.type === 'partner_found') {
+            setRoomId(msg.roomId);
+            setPartner(msg.partner);
+            setPartnerMatch(msg.matchPotential);
+            setRoomState('connected');
+            setSparkSent(false);
+            setMutualSpark(false);
+            setTimeLeft(activeEventRef.current?.roundSeconds || 300);
+            showToast(`Connected face-to-face with @${msg.partner.screenName}!`);
+            await setupPeerConnection(msg.roomId, msg.initiator);
+          } else if (msg.type === 'webrtc_offer') {
+            if (!pcRef.current) {
+              await setupPeerConnection(msg.roomId, false);
+            }
+            if (pcRef.current.signalingState !== 'stable') {
+              await pcRef.current.setLocalDescription({ type: 'rollback' }).catch(() => {});
+            }
+            await pcRef.current.setRemoteDescription(new RTCSessionDescription(msg.offer));
+            await flushPendingIce();
+            const answer = await pcRef.current.createAnswer();
+            await pcRef.current.setLocalDescription(answer);
+            sendWs({ type: 'webrtc_answer', roomId: msg.roomId, answer });
+          } else if (msg.type === 'webrtc_answer') {
+            if (pcRef.current && pcRef.current.signalingState === 'have-local-offer') {
+              await pcRef.current.setRemoteDescription(new RTCSessionDescription(msg.answer));
+              await flushPendingIce();
+            }
+          } else if (msg.type === 'webrtc_ice') {
+            if (msg.candidate) {
+              if (pcRef.current && pcRef.current.remoteDescription) {
+                try {
+                  await pcRef.current.addIceCandidate(new RTCIceCandidate(msg.candidate));
+                } catch {
+                  // ignore
+                }
+              } else {
+                pendingIceRef.current.push(msg.candidate);
+              }
+            }
+          } else if (msg.type === 'partner_left') {
+            closePeerConnection();
+            roomIdRef.current = null;
+            setPartner(null);
+            setRoomState('lobby');
+            showToast('Your video date partner left. Click "Find Face-to-Face Match" for your next date!');
+          } else if (msg.type === 'video_reaction') {
+            const id = `${Date.now()}-${Math.random()}`;
+            const left = 18 + Math.random() * 64;
+            setFloatingReactions((prev) => [...prev, { id, emoji: msg.emoji, fromName: msg.fromName, left }]);
+            setTimeout(() => {
+              setFloatingReactions((prev) => prev.filter((r) => r.id !== id));
+            }, 2700);
+          } else if (msg.type === 'partner_sparked') {
+            showToast(`${msg.fromName} sent you a Spark ❤️ during this video date!`);
+          } else if (msg.type === 'mutual_video_spark') {
+            setMutualSpark(true);
+            showToast('Mutual Video Spark! You are now matched and can chat anytime!');
+          }
+        })
+        .catch(() => {
+          // keep signal chain alive even if one message fails
+        });
     });
     return unsubscribe;
   }, [subscribeWs]);
@@ -491,6 +570,7 @@ export default function VideoDatingView({
   const ss = String(timeLeft % 60).padStart(2, '0');
 
   if (activeEvent) {
+    const showRelayImg = !remoteHasVideo && Boolean(remoteRelayFrame);
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         {/* Event Header */}
@@ -504,11 +584,11 @@ export default function VideoDatingView({
                   <span className="badge badge-gold">
                     <Clock size={12} /> Round Timer: {mm}:{ss}
                   </span>
-                  <span className={`badge ${rtcStatus === 'connected' ? 'badge-emerald' : 'badge-purple'}`}>
+                  <span className={`badge ${rtcStatus === 'connected' || rtcStatus === 'relay' ? 'badge-emerald' : 'badge-purple'}`}>
                     {rtcStatus === 'connected'
-                      ? 'HD Video Connected'
-                      : rtcStatus === 'failed'
-                      ? 'Reconnecting Video...'
+                      ? 'HD P2P Video Connected'
+                      : rtcStatus === 'relay'
+                      ? 'Live Relay Video Connected'
                       : 'Connecting Video...'}
                   </span>
                 </>
@@ -530,7 +610,6 @@ export default function VideoDatingView({
 
         {/* Video Stage */}
         <div className="video-stage">
-          {/* Floating Live Reactions */}
           {floatingReactions.map((r) => (
             <div key={r.id} className="floating-reaction" style={{ left: `${r.left}%` }}>
               <span>{r.emoji.symbol}</span>
@@ -556,18 +635,30 @@ export default function VideoDatingView({
                   ref={remoteVideoRef}
                   autoPlay
                   playsInline
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    display: showRelayImg ? 'none' : 'block'
+                  }}
                 />
-                {!remoteHasVideo && (
+                {showRelayImg && (
+                  <img
+                    src={remoteRelayFrame}
+                    alt={`@${partner.screenName} live camera`}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                  />
+                )}
+                {!remoteHasVideo && !remoteRelayFrame && (
                   <div style={{ position: 'absolute', textAlign: 'center', padding: 20 }}>
                     <Video size={34} color="#e11d48" style={{ marginBottom: 8 }} />
                     <div style={{ fontWeight: 700 }}>Connecting camera with @{partner.screenName}...</div>
                     <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                      Negotiating encrypted peer-to-peer video
+                      Establishing encrypted live video stream
                     </div>
                   </div>
                 )}
-                {autoplayBlocked && (
+                {autoplayBlocked && remoteHasVideo && (
                   <button
                     className="btn btn-primary"
                     style={{ position: 'absolute', zIndex: 10 }}
@@ -670,7 +761,7 @@ export default function VideoDatingView({
         <div>
           <h2 style={{ fontSize: '1.9rem' }}>Video Dating Events</h2>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem' }}>
-            Meet face-to-face on live WebRTC video — speed-dating rounds matched by your Compatibility Matrix.
+            Meet face-to-face on live video — speed-dating rounds matched by your Compatibility Matrix.
           </p>
         </div>
         <button className="btn btn-primary btn-sm" onClick={() => setShowHostModal(true)}>
