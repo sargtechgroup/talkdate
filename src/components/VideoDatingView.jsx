@@ -172,8 +172,9 @@ export default function VideoDatingView({
   const [usingVirtualCam, setUsingVirtualCam] = useState(false);
   const [rtcStatus, setRtcStatus] = useState('idle');
   const [remoteHasVideo, setRemoteHasVideo] = useState(false);
+  const [remoteVideoReady, setRemoteVideoReady] = useState(false);
+  const [remoteMuted, setRemoteMuted] = useState(true);
   const [remoteRelayFrame, setRemoteRelayFrame] = useState('');
-  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [timeLeft, setTimeLeft] = useState(300);
   const [floatingReactions, setFloatingReactions] = useState([]);
   const [sparkSent, setSparkSent] = useState(false);
@@ -253,13 +254,13 @@ export default function VideoDatingView({
 
   useEffect(() => {
     if (remoteVideoRef.current && remoteStreamRef.current && remoteHasVideo) {
-      remoteVideoRef.current.srcObject = remoteStreamRef.current;
-      remoteVideoRef.current
-        .play()
-        .then(() => setAutoplayBlocked(false))
-        .catch(() => setAutoplayBlocked(true));
+      if (remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
+        remoteVideoRef.current.srcObject = remoteStreamRef.current;
+      }
+      remoteVideoRef.current.muted = remoteMuted;
+      remoteVideoRef.current.play().catch(() => {});
     }
-  }, [roomState, partner, remoteHasVideo]);
+  }, [roomState, partner, remoteHasVideo, remoteMuted]);
 
   useEffect(() => {
     if (roomState !== 'connected') return;
@@ -286,15 +287,16 @@ export default function VideoDatingView({
     }
   }
 
-  function startRelaySender(targetRoomId) {
-    if (relaySendTimerRef.current || rtcConnectedRef.current) return;
+  function startRelaySender(targetRoomId, force = false) {
+    if (relaySendTimerRef.current) return;
+    if (!force && rtcConnectedRef.current) return;
     const canvas = document.createElement('canvas');
     canvas.width = 320;
     canvas.height = 240;
     const ctx = canvas.getContext('2d');
 
     relaySendTimerRef.current = setInterval(() => {
-      if (rtcConnectedRef.current || roomIdRef.current !== targetRoomId) {
+      if (roomIdRef.current !== targetRoomId) {
         stopRelaySender();
         return;
       }
@@ -363,9 +365,10 @@ export default function VideoDatingView({
     }
     remoteStreamRef.current = null;
     setRemoteHasVideo(false);
+    setRemoteVideoReady(false);
+    setRemoteMuted(true);
     setRemoteRelayFrame('');
     setRtcStatus('idle');
-    setAutoplayBlocked(false);
     if (remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = null;
     }
@@ -412,19 +415,19 @@ export default function VideoDatingView({
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
     pc.ontrack = (event) => {
-      if (event.streams && event.streams[0]) {
-        remoteStreamRef.current = event.streams[0];
-      } else if (event.track) {
-        inboundStream.addTrack(event.track);
-        remoteStreamRef.current = inboundStream;
+      // Add every incoming audio/video track into ONE stable MediaStream so srcObject is never reset mid-play
+      const tracks = event.streams?.[0]?.getTracks() || (event.track ? [event.track] : []);
+      for (const t of tracks) {
+        if (!inboundStream.getTrackById(t.id)) {
+          inboundStream.addTrack(t);
+        }
       }
+      remoteStreamRef.current = inboundStream;
       setRemoteHasVideo(true);
-      if (remoteVideoRef.current) {
-        remoteVideoRef.current.srcObject = remoteStreamRef.current;
-        remoteVideoRef.current
-          .play()
-          .then(() => setAutoplayBlocked(false))
-          .catch(() => setAutoplayBlocked(true));
+      if (remoteVideoRef.current && remoteVideoRef.current.srcObject !== inboundStream) {
+        remoteVideoRef.current.srcObject = inboundStream;
+        remoteVideoRef.current.muted = true;
+        remoteVideoRef.current.play().catch(() => {});
       }
     };
 
@@ -442,23 +445,29 @@ export default function VideoDatingView({
       const st = pc.connectionState;
       if (st === 'connected') {
         rtcConnectedRef.current = true;
-        stopRelaySender();
         setRtcStatus('connected');
       } else if (st === 'failed' || st === 'disconnected') {
         rtcConnectedRef.current = false;
         setRtcStatus('relay');
-        startRelaySender(activeRoomId);
+        startRelaySender(activeRoomId, true);
+        sendWs({ type: 'request_relay', roomId: activeRoomId });
       } else if (st === 'connecting') {
         setRtcStatus('connecting');
       }
     };
 
+    // Watchdog: if after 3.5s the remote <video> still hasn't decoded a real frame (videoWidth === 0),
+    // automatically request & start the encrypted WSS live video relay so the partner ALWAYS appears!
     relayFallbackTimeoutRef.current = setTimeout(() => {
-      if (!rtcConnectedRef.current && roomIdRef.current === activeRoomId) {
+      if (roomIdRef.current !== activeRoomId) return;
+      const vid = remoteVideoRef.current;
+      const hasDecodedFrame = Boolean(vid && vid.videoWidth > 0 && vid.readyState >= 2);
+      if (!hasDecodedFrame) {
         setRtcStatus('relay');
-        startRelaySender(activeRoomId);
+        startRelaySender(activeRoomId, true);
+        sendWs({ type: 'request_relay', roomId: activeRoomId });
       }
-    }, 4500);
+    }, 3500);
 
     if (isInitiator) {
       const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
@@ -471,9 +480,15 @@ export default function VideoDatingView({
     if (!subscribeWs) return;
     const unsubscribe = subscribeWs((msg) => {
       if (msg.type === 'video_frame') {
-        if (!rtcConnectedRef.current && msg.frame) {
+        if (msg.frame) {
           setRemoteRelayFrame(msg.frame);
-          setRtcStatus('relay');
+        }
+        return;
+      }
+
+      if (msg.type === 'request_relay') {
+        if (roomIdRef.current) {
+          startRelaySender(roomIdRef.current, true);
         }
         return;
       }
@@ -644,12 +659,12 @@ export default function VideoDatingView({
     }
   }
 
-  function handleTapToPlayRemote() {
+  function toggleUnmuteRemote() {
+    const nextMuted = !remoteMuted;
+    setRemoteMuted(nextMuted);
     if (remoteVideoRef.current) {
-      remoteVideoRef.current
-        .play()
-        .then(() => setAutoplayBlocked(false))
-        .catch(() => {});
+      remoteVideoRef.current.muted = nextMuted;
+      remoteVideoRef.current.play().catch(() => {});
     }
   }
 
@@ -694,7 +709,7 @@ export default function VideoDatingView({
   const ss = String(timeLeft % 60).padStart(2, '0');
 
   if (activeEvent) {
-    const showRelayImg = !remoteHasVideo && Boolean(remoteRelayFrame);
+    const showRelayImg = !remoteVideoReady && Boolean(remoteRelayFrame);
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         {/* Event Header with From → To time & AI Safety Monitor badge */}
@@ -787,6 +802,17 @@ export default function VideoDatingView({
                   ref={remoteVideoRef}
                   autoPlay
                   playsInline
+                  muted={remoteMuted}
+                  onLoadedData={() => {
+                    if (remoteVideoRef.current && remoteVideoRef.current.videoWidth > 0) {
+                      setRemoteVideoReady(true);
+                    }
+                  }}
+                  onPlaying={() => {
+                    if (remoteVideoRef.current && remoteVideoRef.current.videoWidth > 0) {
+                      setRemoteVideoReady(true);
+                    }
+                  }}
                   style={{
                     width: '100%',
                     height: '100%',
@@ -801,7 +827,7 @@ export default function VideoDatingView({
                     style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                   />
                 )}
-                {!remoteHasVideo && !remoteRelayFrame && (
+                {!remoteVideoReady && !remoteRelayFrame && (
                   <div style={{ position: 'absolute', textAlign: 'center', padding: 20 }}>
                     <Video size={34} color="#e11d48" style={{ marginBottom: 8 }} />
                     <div style={{ fontWeight: 700 }}>Connecting camera with @{partner.screenName}...</div>
@@ -810,13 +836,13 @@ export default function VideoDatingView({
                     </div>
                   </div>
                 )}
-                {autoplayBlocked && remoteHasVideo && (
+                {remoteVideoReady && remoteMuted && (
                   <button
-                    className="btn btn-primary"
-                    style={{ position: 'absolute', zIndex: 10 }}
-                    onClick={handleTapToPlayRemote}
+                    className="btn btn-primary btn-sm"
+                    style={{ position: 'absolute', top: 14, right: 14, zIndex: 10 }}
+                    onClick={toggleUnmuteRemote}
                   >
-                    <Volume2 size={16} /> Tap to Start Partner Video &amp; Audio
+                    <Volume2 size={15} /> Tap to Unmute Audio
                   </button>
                 )}
                 <div className="video-label">

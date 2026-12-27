@@ -890,7 +890,13 @@ wss.on('connection', (ws) => {
       return;
     }
 
-    if (data.type === 'webrtc_offer' || data.type === 'webrtc_answer' || data.type === 'webrtc_ice' || data.type === 'video_frame') {
+    if (
+      data.type === 'webrtc_offer' ||
+      data.type === 'webrtc_answer' ||
+      data.type === 'webrtc_ice' ||
+      data.type === 'video_frame' ||
+      data.type === 'request_relay'
+    ) {
       const room = activeRooms.get(data.roomId || ws.currentRoomId);
       if (!room) return;
       for (const peer of room.peers) {
