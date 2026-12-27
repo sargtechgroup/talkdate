@@ -928,6 +928,10 @@ wss.on('connection', (ws) => {
       if (!room) return;
       for (const peer of room.peers) {
         if (peer !== ws) {
+          // Drop stale video/audio relay frames if receiver socket is backed up to prevent lag & freezing
+          if ((data.type === 'video_frame' || data.type === 'audio_chunk') && peer.bufferedAmount > 128 * 1024) {
+            continue;
+          }
           sendJson(peer, data);
         }
       }

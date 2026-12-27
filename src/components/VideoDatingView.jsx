@@ -180,7 +180,7 @@ export default function VideoDatingView({
   const [remoteHasVideo, setRemoteHasVideo] = useState(false);
   const [remoteVideoReady, setRemoteVideoReady] = useState(false);
   const [remoteMuted, setRemoteMuted] = useState(false);
-  const [remoteRelayFrame, setRemoteRelayFrame] = useState('');
+  const [hasRelayFrame, setHasRelayFrame] = useState(false);
   const [timeLeft, setTimeLeft] = useState(300);
   const [floatingReactions, setFloatingReactions] = useState([]);
   const [sparkSent, setSparkSent] = useState(false);
@@ -201,7 +201,9 @@ export default function VideoDatingView({
 
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
+  const remoteRelayImgRef = useRef(null);
   const remoteAudioRef = useRef(null);
+  const hasRelayFrameRef = useRef(false);
   const localStreamRef = useRef(null);
   const remoteStreamRef = useRef(null);
   const pcRef = useRef(null);
@@ -346,8 +348,8 @@ export default function VideoDatingView({
     if (relaySendTimerRef.current) return;
     if (!force && rtcConnectedRef.current) return;
     const canvas = document.createElement('canvas');
-    canvas.width = 320;
-    canvas.height = 240;
+    canvas.width = 256;
+    canvas.height = 192;
     const ctx = canvas.getContext('2d');
 
     relaySendTimerRef.current = setInterval(() => {
@@ -355,18 +357,21 @@ export default function VideoDatingView({
         stopRelaySender();
         return;
       }
+      const ws = wsRef.current;
+      // Backpressure guard: skip frame if socket upload buffer is busy so video never lags or freezes
+      if (!ws || ws.readyState !== 1 || ws.bufferedAmount > 64 * 1024) return;
       const videoEl = localVideoRef.current;
       if (!videoEl || videoEl.readyState < 2) return;
       try {
-        ctx.drawImage(videoEl, 0, 0, 320, 240);
-        const frame = canvas.toDataURL('image/jpeg', 0.55);
+        ctx.drawImage(videoEl, 0, 0, 256, 192);
+        const frame = canvas.toDataURL('image/jpeg', 0.45);
         sendWs({ type: 'video_frame', roomId: targetRoomId, frame });
       } catch {
         // ignore
       }
-    }, 140);
+    }, 180);
 
-    // Also relay live microphone audio snippets in Relay Mode so both users hear each other!
+    // Also relay lightweight microphone audio snippets in Relay Mode with backpressure guard
     if (!relayAudioTimerRef.current && typeof MediaRecorder !== 'undefined' && localStreamRef.current) {
       const audioTracks = localStreamRef.current.getAudioTracks();
       if (audioTracks.length > 0) {
@@ -377,11 +382,12 @@ export default function VideoDatingView({
           ? 'audio/mp4'
           : '';
         const captureChunk = () => {
+          const ws = wsRef.current;
           if (roomIdRef.current !== targetRoomId || !micEnabledRef.current) return;
+          if (!ws || ws.readyState !== 1 || ws.bufferedAmount > 64 * 1024) return;
           try {
-            const rec = mime
-              ? new MediaRecorder(audioOnlyStream, { mimeType: mime })
-              : new MediaRecorder(audioOnlyStream);
+            const opts = mime ? { mimeType: mime, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 };
+            const rec = new MediaRecorder(audioOnlyStream, opts);
             const chunks = [];
             rec.ondataavailable = (ev) => {
               if (ev.data && ev.data.size > 0) chunks.push(ev.data);
@@ -402,7 +408,7 @@ export default function VideoDatingView({
               if (rec.state === 'recording') rec.stop();
             }, 900);
           } catch {
-            // ignore unsupported MediaRecorder
+            // ignore
           }
         };
         captureChunk();
@@ -463,11 +469,15 @@ export default function VideoDatingView({
       pcRef.current = null;
     }
     remoteStreamRef.current = null;
+    hasRelayFrameRef.current = false;
     setRemoteHasVideo(false);
     setRemoteVideoReady(false);
     setRemoteMuted(false);
-    setRemoteRelayFrame('');
+    setHasRelayFrame(false);
     setRtcStatus('idle');
+    if (remoteRelayImgRef.current) {
+      remoteRelayImgRef.current.removeAttribute('src');
+    }
     if (remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = null;
     }
@@ -605,7 +615,14 @@ export default function VideoDatingView({
 
       if (msg.type === 'video_frame') {
         if (msg.frame) {
-          setRemoteRelayFrame(msg.frame);
+          // Direct DOM update avoids re-rendering React on every video frame (eliminates lag/freezes)
+          if (remoteRelayImgRef.current) {
+            remoteRelayImgRef.current.src = msg.frame;
+          }
+          if (!hasRelayFrameRef.current) {
+            hasRelayFrameRef.current = true;
+            setHasRelayFrame(true);
+          }
         }
         return;
       }
@@ -865,7 +882,7 @@ export default function VideoDatingView({
   const ss = String(timeLeft % 60).padStart(2, '0');
 
   if (activeEvent) {
-    const showRelayImg = !remoteVideoReady && Boolean(remoteRelayFrame);
+    const showRelayImg = !remoteVideoReady && hasRelayFrame;
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         {/* Event Header with From → To time & AI Safety Monitor badge */}
@@ -1049,14 +1066,17 @@ export default function VideoDatingView({
                     display: showRelayImg ? 'none' : 'block'
                   }}
                 />
-                {showRelayImg && (
-                  <img
-                    src={remoteRelayFrame}
-                    alt={`@${partner.screenName} live camera`}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                  />
-                )}
-                {!remoteVideoReady && !remoteRelayFrame && (
+                <img
+                  ref={remoteRelayImgRef}
+                  alt={`@${partner.screenName} live camera`}
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    display: showRelayImg ? 'block' : 'none'
+                  }}
+                />
+                {!remoteVideoReady && !hasRelayFrame && (
                   <div style={{ position: 'absolute', textAlign: 'center', padding: 20 }}>
                     <Video size={34} color="#e11d48" style={{ marginBottom: 8 }} />
                     <div style={{ fontWeight: 700 }}>Connecting camera with @{partner.screenName}...</div>
