@@ -921,6 +921,7 @@ wss.on('connection', (ws) => {
       data.type === 'webrtc_answer' ||
       data.type === 'webrtc_ice' ||
       data.type === 'video_frame' ||
+      data.type === 'audio_chunk' ||
       data.type === 'request_relay'
     ) {
       const room = activeRooms.get(data.roomId || ws.currentRoomId);

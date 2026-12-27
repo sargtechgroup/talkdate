@@ -14,6 +14,7 @@ import {
   Camera,
   SwitchCamera,
   Volume2,
+  VolumeX,
   ShieldCheck,
   ShieldAlert,
   CalendarClock
@@ -173,7 +174,7 @@ export default function VideoDatingView({
   const [rtcStatus, setRtcStatus] = useState('idle');
   const [remoteHasVideo, setRemoteHasVideo] = useState(false);
   const [remoteVideoReady, setRemoteVideoReady] = useState(false);
-  const [remoteMuted, setRemoteMuted] = useState(true);
+  const [remoteMuted, setRemoteMuted] = useState(false);
   const [remoteRelayFrame, setRemoteRelayFrame] = useState('');
   const [timeLeft, setTimeLeft] = useState(300);
   const [floatingReactions, setFloatingReactions] = useState([]);
@@ -192,6 +193,7 @@ export default function VideoDatingView({
 
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
+  const remoteAudioRef = useRef(null);
   const localStreamRef = useRef(null);
   const remoteStreamRef = useRef(null);
   const pcRef = useRef(null);
@@ -200,8 +202,11 @@ export default function VideoDatingView({
   const roomIdRef = useRef(null);
   const signalChainRef = useRef(Promise.resolve());
   const relaySendTimerRef = useRef(null);
+  const relayAudioTimerRef = useRef(null);
   const relayFallbackTimeoutRef = useRef(null);
   const rtcConnectedRef = useRef(false);
+  const remoteMutedRef = useRef(false);
+  const micEnabledRef = useRef(true);
 
   useEffect(() => {
     activeEventRef.current = activeEvent;
@@ -254,12 +259,23 @@ export default function VideoDatingView({
   }, [activeEvent, roomState]);
 
   useEffect(() => {
+    remoteMutedRef.current = remoteMuted;
     if (remoteVideoRef.current && remoteStreamRef.current && remoteHasVideo) {
       if (remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
         remoteVideoRef.current.srcObject = remoteStreamRef.current;
       }
-      remoteVideoRef.current.muted = remoteMuted;
+      remoteVideoRef.current.muted = true; // keep video muted; audio plays through dedicated remoteAudioRef
       remoteVideoRef.current.play().catch(() => {});
+    }
+    if (remoteAudioRef.current && remoteStreamRef.current && remoteHasVideo) {
+      if (remoteAudioRef.current.srcObject !== remoteStreamRef.current) {
+        remoteAudioRef.current.srcObject = remoteStreamRef.current;
+      }
+      remoteAudioRef.current.muted = remoteMuted;
+      remoteAudioRef.current.volume = 1.0;
+      remoteAudioRef.current.play().catch(() => {
+        if (!remoteMuted) setRemoteMuted(true);
+      });
     }
   }, [roomState, partner, remoteHasVideo, remoteMuted]);
 
@@ -281,6 +297,10 @@ export default function VideoDatingView({
     if (relaySendTimerRef.current) {
       clearInterval(relaySendTimerRef.current);
       relaySendTimerRef.current = null;
+    }
+    if (relayAudioTimerRef.current) {
+      clearInterval(relayAudioTimerRef.current);
+      relayAudioTimerRef.current = null;
     }
     if (relayFallbackTimeoutRef.current) {
       clearTimeout(relayFallbackTimeoutRef.current);
@@ -311,6 +331,50 @@ export default function VideoDatingView({
         // ignore
       }
     }, 140);
+
+    // Also relay live microphone audio snippets in Relay Mode so both users hear each other!
+    if (!relayAudioTimerRef.current && typeof MediaRecorder !== 'undefined' && localStreamRef.current) {
+      const audioTracks = localStreamRef.current.getAudioTracks();
+      if (audioTracks.length > 0) {
+        const audioOnlyStream = new MediaStream(audioTracks);
+        const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+          ? 'audio/webm;codecs=opus'
+          : MediaRecorder.isTypeSupported('audio/mp4')
+          ? 'audio/mp4'
+          : '';
+        const captureChunk = () => {
+          if (roomIdRef.current !== targetRoomId || !micEnabledRef.current) return;
+          try {
+            const rec = mime
+              ? new MediaRecorder(audioOnlyStream, { mimeType: mime })
+              : new MediaRecorder(audioOnlyStream);
+            const chunks = [];
+            rec.ondataavailable = (ev) => {
+              if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+            };
+            rec.onstop = () => {
+              if (!chunks.length || roomIdRef.current !== targetRoomId) return;
+              const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+              const reader = new FileReader();
+              reader.onloadend = () => {
+                if (typeof reader.result === 'string' && roomIdRef.current === targetRoomId) {
+                  sendWs({ type: 'audio_chunk', roomId: targetRoomId, audio: reader.result });
+                }
+              };
+              reader.readAsDataURL(blob);
+            };
+            rec.start();
+            setTimeout(() => {
+              if (rec.state === 'recording') rec.stop();
+            }, 900);
+          } catch {
+            // ignore unsupported MediaRecorder
+          }
+        };
+        captureChunk();
+        relayAudioTimerRef.current = setInterval(captureChunk, 950);
+      }
+    }
   }
 
   async function startLocalMedia(desiredFacing = facingMode, forceRestart = false) {
@@ -367,11 +431,14 @@ export default function VideoDatingView({
     remoteStreamRef.current = null;
     setRemoteHasVideo(false);
     setRemoteVideoReady(false);
-    setRemoteMuted(true);
+    setRemoteMuted(false);
     setRemoteRelayFrame('');
     setRtcStatus('idle');
     if (remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = null;
+    }
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = null;
     }
   }
 
@@ -429,6 +496,14 @@ export default function VideoDatingView({
         remoteVideoRef.current.srcObject = inboundStream;
         remoteVideoRef.current.muted = true;
         remoteVideoRef.current.play().catch(() => {});
+      }
+      if (remoteAudioRef.current && remoteAudioRef.current.srcObject !== inboundStream) {
+        remoteAudioRef.current.srcObject = inboundStream;
+        remoteAudioRef.current.muted = remoteMutedRef.current;
+        remoteAudioRef.current.volume = 1.0;
+        remoteAudioRef.current.play().catch(() => {
+          setRemoteMuted(true);
+        });
       }
     };
 
@@ -490,6 +565,21 @@ export default function VideoDatingView({
       if (msg.type === 'video_frame') {
         if (msg.frame) {
           setRemoteRelayFrame(msg.frame);
+        }
+        return;
+      }
+
+      if (msg.type === 'audio_chunk') {
+        if (msg.audio && !remoteMutedRef.current && !rtcConnectedRef.current) {
+          try {
+            const clip = new Audio(msg.audio);
+            clip.volume = 1.0;
+            clip.play().catch(() => {
+              setRemoteMuted(true);
+            });
+          } catch {
+            // ignore
+          }
         }
         return;
       }
@@ -651,6 +741,7 @@ export default function VideoDatingView({
     const stream = localStreamRef.current;
     if (!stream) return;
     const next = !micEnabled;
+    micEnabledRef.current = next;
     stream.getAudioTracks().forEach((t) => (t.enabled = next));
     setMicEnabled(next);
   }
@@ -670,10 +761,14 @@ export default function VideoDatingView({
 
   function toggleUnmuteRemote() {
     const nextMuted = !remoteMuted;
+    remoteMutedRef.current = nextMuted;
     setRemoteMuted(nextMuted);
-    if (remoteVideoRef.current) {
-      remoteVideoRef.current.muted = nextMuted;
-      remoteVideoRef.current.play().catch(() => {});
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.muted = nextMuted;
+      remoteAudioRef.current.volume = 1.0;
+      if (!nextMuted) {
+        remoteAudioRef.current.play().catch(() => {});
+      }
     }
   }
 
@@ -869,11 +964,12 @@ export default function VideoDatingView({
           <div className="video-tile">
             {roomState === 'connected' && partner ? (
               <>
+                <audio ref={remoteAudioRef} autoPlay playsInline />
                 <video
                   ref={remoteVideoRef}
                   autoPlay
                   playsInline
-                  muted={remoteMuted}
+                  muted
                   onLoadedData={() => {
                     if (remoteVideoRef.current && remoteVideoRef.current.videoWidth > 0) {
                       setRemoteVideoReady(true);
@@ -907,13 +1003,13 @@ export default function VideoDatingView({
                     </div>
                   </div>
                 )}
-                {remoteVideoReady && remoteMuted && (
+                {remoteMuted && (
                   <button
                     className="btn btn-primary btn-sm"
                     style={{ position: 'absolute', top: 14, right: 14, zIndex: 10 }}
                     onClick={toggleUnmuteRemote}
                   >
-                    <Volume2 size={15} /> Tap to Unmute Audio
+                    <Volume2 size={15} /> Tap to Turn On Sound
                   </button>
                 )}
                 <div className="video-label">
@@ -960,6 +1056,15 @@ export default function VideoDatingView({
               {micEnabled ? <Mic size={15} /> : <MicOff size={15} />}
               {micEnabled ? 'Mic On' : 'Mic Muted'}
             </button>
+            {roomState === 'connected' && (
+              <button
+                className={`btn ${remoteMuted ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                onClick={toggleUnmuteRemote}
+              >
+                {remoteMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                {remoteMuted ? 'Partner Sound Off (Tap)' : 'Partner Sound On'}
+              </button>
+            )}
             {!usingVirtualCam && (
               <button className="btn btn-secondary btn-sm" onClick={switchPhoneCamera} title="Switch Front / Back Camera">
                 <SwitchCamera size={15} /> Flip Cam
