@@ -222,6 +222,13 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
             >
               Demo 2: @LiamJazzMTL
             </button>
+            <button
+              type="button"
+              className="btn btn-gold btn-sm"
+              onClick={() => handleLogin(null, 'admin@talkdate.ca', 'admin1234')}
+            >
+              Site Admin Login
+            </button>
           </div>
         </div>
       </div>

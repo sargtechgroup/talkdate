@@ -6,15 +6,19 @@ import {
   MessageCircle,
   Crown,
   User,
-  LogOut
+  LogOut,
+  Bell,
+  ShieldCheck
 } from 'lucide-react';
 import { apiRequest, getToken, setToken, getWsUrl } from './api.js';
+import { enablePushNotifications } from './push.js';
 import AuthView from './components/AuthView.jsx';
 import DiscoverView from './components/DiscoverView.jsx';
 import VideoDatingView from './components/VideoDatingView.jsx';
 import ChatView from './components/ChatView.jsx';
 import StoreBillingView from './components/StoreBillingView.jsx';
 import ProfileView from './components/ProfileView.jsx';
+import AdminView from './components/AdminView.jsx';
 
 export default function App() {
   const [config, setConfig] = useState(null);
@@ -26,6 +30,19 @@ export default function App() {
   const [incomingMessage, setIncomingMessage] = useState(null);
   const [incomingVideoRequest, setIncomingVideoRequest] = useState(null);
   const [pendingDirectSession, setPendingDirectSession] = useState(null);
+  const [pushEnabled, setPushEnabled] = useState(
+    typeof Notification !== 'undefined' && Notification.permission === 'granted'
+  );
+
+  async function handleEnablePush() {
+    try {
+      const msg = await enablePushNotifications();
+      setPushEnabled(true);
+      showToast(msg);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
 
   const wsRef = useRef(null);
   const wsListenersRef = useRef(new Set());
@@ -213,7 +230,8 @@ export default function App() {
     { id: 'video', label: 'Video Dating Events', icon: Video, live: true },
     { id: 'chat', label: 'Messages', icon: MessageCircle },
     { id: 'store', label: 'Tokens, $15 Plan & Emojis', icon: Crown },
-    { id: 'profile', label: 'My Profile & Matrix', icon: User }
+    { id: 'profile', label: 'My Profile & Matrix', icon: User },
+    ...(user.isAdmin ? [{ id: 'admin', label: 'Admin Dashboard', icon: ShieldCheck }] : [])
   ];
 
   return (
@@ -281,6 +299,15 @@ export default function App() {
             <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>🪙 Token Wallet</span>
             <strong style={{ color: '#b45309' }}>{user.tokenBalance ?? 0} Tokens</strong>
           </div>
+
+          <button
+            type="button"
+            className={`btn btn-sm ${pushEnabled ? 'btn-secondary' : 'btn-primary'}`}
+            style={{ width: '100%' }}
+            onClick={handleEnablePush}
+          >
+            <Bell size={14} /> {pushEnabled ? 'Push Alerts On' : 'Enable Push Alerts'}
+          </button>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className={`badge ${user.subscription?.active ? 'badge-gold' : 'badge-rose'}`}>
@@ -366,6 +393,7 @@ export default function App() {
               showToast={showToast}
             />
           )}
+          {tab === 'admin' && user.isAdmin && <AdminView showToast={showToast} />}
         </main>
       </div>
 

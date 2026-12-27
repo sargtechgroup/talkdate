@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import bcrypt from 'bcryptjs';
+import { MongoClient } from 'mongodb';
 import { fileURLToPath } from 'url';
 import { SEED_USERS, INITIAL_VIDEO_EVENTS } from './data.js';
 
@@ -14,10 +15,57 @@ if (!fs.existsSync(DATA_DIR)) {
 }
 const DB_PATH = path.join(DATA_DIR, 'db.json');
 
+const COSMOS_URI =
+  process.env.CUSTOMCONNSTR_AZURE_COSMOS_CONNECTIONSTRING ||
+  process.env.AZURE_COSMOS_CONNECTIONSTRING ||
+  process.env.MONGODB_URI ||
+  '';
+const COSMOS_DB_NAME = process.env.AZURE_COSMOS_DB_NAME || 'talkdate-database';
+
+let mongoClient = null;
+let mongoCollection = null;
+let storageMode = 'local-json';
+let pendingMongoWrite = Promise.resolve();
+
+function createAdminUser() {
+  const adminEmail = (process.env.ADMIN_EMAIL || 'admin@talkdate.ca').toLowerCase();
+  const adminPass = process.env.ADMIN_PASSWORD || 'admin1234';
+  return {
+    id: 'user-admin',
+    screenName: 'TalkDateAdmin',
+    fullName: 'Site Administrator',
+    email: adminEmail,
+    passwordHash: bcrypt.hashSync(adminPass, 8),
+    isAdmin: true,
+    suspended: false,
+    age: 35,
+    location: 'Toronto, ON',
+    sex: 'Prefer not to say',
+    gender: 'Other',
+    interestedInGenders: [],
+    agePrefMin: 18,
+    agePrefMax: 99,
+    photos: [],
+    bio: 'Official TalkDate Site Administration & Safety Account.',
+    hobbies: [],
+    lifestyle: {},
+    matrix: { socialEnergy: 5, spontaneity: 5, ambition: 5, outdoorsiness: 5, romance: 5 },
+    tokenBalance: 9999,
+    subscription: { active: true, plan: 'Admin', priceCad: 0 },
+    ownedEmojiPacks: ['velvet-romance', 'luxury-vip', 'flirty-chemistry', 'video-date-fx'],
+    billingHistory: [],
+    pushSubscriptions: [],
+    createdAt: new Date().toISOString()
+  };
+}
+
 function createInitialDb() {
   const demoHash = bcrypt.hashSync('demo1234', 8);
   const users = SEED_USERS.map((u) => ({
     ...u,
+    isAdmin: false,
+    suspended: false,
+    pushSubscriptions: [],
     passwordHash: demoHash,
     billingHistory: [
       {
@@ -31,6 +79,8 @@ function createInitialDb() {
     ],
     createdAt: new Date(Date.now() - 86400000 * 20).toISOString()
   }));
+
+  users.push(createAdminUser());
 
   return {
     users,
@@ -72,77 +122,175 @@ function createInitialDb() {
         createdAt: new Date(Date.now() - 3600000 * 2).toISOString()
       }
     ],
-    videoEvents: INITIAL_VIDEO_EVENTS
+    videoEvents: INITIAL_VIDEO_EVENTS,
+    moderationLogs: [],
+    vapidKeys: null
   };
 }
 
 let dbCache = null;
 
-function migrateUserIfNeeded(u) {
+function migrateDbIfNeeded(db) {
   let changed = false;
-  if (!u.screenName) {
-    const seed = SEED_USERS.find((s) => s.id === u.id);
-    u.screenName = seed?.screenName || (u.name ? u.name.split(' ')[0] + Math.floor(10 + Math.random() * 89) : 'Member');
+  const now = Date.now();
+
+  if (!Array.isArray(db.users)) {
+    db.users = [];
     changed = true;
   }
-  if (!u.fullName) {
-    const seed = SEED_USERS.find((s) => s.id === u.id);
-    u.fullName = seed?.fullName || u.name || 'Private Member';
+
+  for (const u of db.users) {
+    if (!u.screenName) {
+      const seed = SEED_USERS.find((s) => s.id === u.id);
+      u.screenName = seed?.screenName || 'Member' + Math.floor(10 + Math.random() * 89);
+      changed = true;
+    }
+    if (!u.fullName) {
+      const seed = SEED_USERS.find((s) => s.id === u.id);
+      u.fullName = seed?.fullName || 'Private Member';
+      changed = true;
+    }
+    if (u.name !== undefined) {
+      delete u.name;
+      changed = true;
+    }
+    if (typeof u.tokenBalance !== 'number') {
+      const seed = SEED_USERS.find((s) => s.id === u.id);
+      u.tokenBalance = seed?.tokenBalance ?? 0;
+      changed = true;
+    }
+    if (typeof u.isAdmin !== 'boolean') {
+      u.isAdmin = u.id === 'user-admin';
+      changed = true;
+    }
+    if (typeof u.suspended !== 'boolean') {
+      u.suspended = false;
+      changed = true;
+    }
+    if (!Array.isArray(u.pushSubscriptions)) {
+      u.pushSubscriptions = [];
+      changed = true;
+    }
+  }
+
+  // Ensure an Admin account always exists
+  if (!db.users.some((u) => u.isAdmin)) {
+    db.users.push(createAdminUser());
     changed = true;
   }
-  if (u.name !== undefined) {
-    delete u.name;
+
+  for (const evt of db.videoEvents || []) {
+    if (!evt.startsAt || !evt.endsAt) {
+      evt.startsAt = new Date(now - 30 * 60 * 1000).toISOString();
+      evt.endsAt = new Date(now + 4 * 3600 * 1000).toISOString();
+      evt.aiMonitored = true;
+      changed = true;
+    }
+  }
+
+  if (!Array.isArray(db.moderationLogs)) {
+    db.moderationLogs = [];
     changed = true;
   }
-  if (typeof u.tokenBalance !== 'number') {
-    const seed = SEED_USERS.find((s) => s.id === u.id);
-    u.tokenBalance = seed?.tokenBalance ?? 0;
-    changed = true;
-  }
+
   return changed;
 }
 
-export function loadDb() {
-  if (dbCache) return dbCache;
-  if (fs.existsSync(DB_PATH)) {
+export async function initStorage() {
+  // 1. Try Azure Cosmos DB (MongoDB API) if connection string is configured
+  if (COSMOS_URI) {
     try {
-      const raw = fs.readFileSync(DB_PATH, 'utf8');
-      dbCache = JSON.parse(raw);
-      let migrated = false;
-      for (const u of dbCache.users || []) {
-        if (migrateUserIfNeeded(u)) migrated = true;
-      }
-      // Ensure existing video events have startsAt / endsAt / aiMonitored
-      const now = Date.now();
-      for (const evt of dbCache.videoEvents || []) {
-        if (!evt.startsAt || !evt.endsAt) {
-          evt.startsAt = new Date(now - 30 * 60 * 1000).toISOString();
-          evt.endsAt = new Date(now + 4 * 3600 * 1000).toISOString();
-          evt.aiMonitored = true;
-          migrated = true;
+      mongoClient = new MongoClient(COSMOS_URI, {
+        serverSelectionTimeoutMS: 8000,
+        retryWrites: false
+      });
+      await mongoClient.connect();
+      const mongoDb = mongoClient.db(COSMOS_DB_NAME);
+      mongoCollection = mongoDb.collection('talkdate_state');
+      const doc = await mongoCollection.findOne({ _id: 'main' });
+      if (doc && doc.data) {
+        dbCache = doc.data;
+        if (migrateDbIfNeeded(dbCache)) {
+          saveDb(dbCache);
         }
+      } else {
+        // Seed Cosmos DB from local db.json or fresh seed data
+        dbCache = loadLocalJsonOrSeed();
+        await mongoCollection.replaceOne(
+          { _id: 'main' },
+          { _id: 'main', data: dbCache, updatedAt: new Date().toISOString() },
+          { upsert: true }
+        );
       }
-      if (!Array.isArray(dbCache.moderationLogs)) {
-        dbCache.moderationLogs = [];
-        migrated = true;
-      }
-      if (migrated) saveDb(dbCache);
-      return dbCache;
-    } catch {
-      // recreate if corrupted
+      storageMode = 'azure-cosmos-mongodb';
+      console.log(`Connected to Azure Cosmos DB (MongoDB): ${COSMOS_DB_NAME}`);
+      return;
+    } catch (err) {
+      console.error('Cosmos DB connection failed, falling back to local JSON storage:', err.message);
+      mongoCollection = null;
     }
   }
-  dbCache = createInitialDb();
-  saveDb(dbCache);
+
+  // 2. Local JSON fallback
+  dbCache = loadLocalJsonOrSeed();
+  storageMode = 'local-json';
+  console.log(`Using local JSON storage at ${DB_PATH}`);
+}
+
+function loadLocalJsonOrSeed() {
+  if (fs.existsSync(DB_PATH)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+      if (migrateDbIfNeeded(parsed)) {
+        fs.writeFileSync(DB_PATH, JSON.stringify(parsed, null, 2), 'utf8');
+      }
+      return parsed;
+    } catch {
+      // fall through
+    }
+  }
+  const fresh = createInitialDb();
+  fs.writeFileSync(DB_PATH, JSON.stringify(fresh, null, 2), 'utf8');
+  return fresh;
+}
+
+export function getStorageMode() {
+  return storageMode;
+}
+
+export function loadDb() {
+  if (!dbCache) {
+    dbCache = loadLocalJsonOrSeed();
+  }
   return dbCache;
 }
 
 export function saveDb(db = dbCache) {
   dbCache = db;
-  fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), 'utf8');
+  // Write local mirror asynchronously/safely
+  try {
+    fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), 'utf8');
+  } catch {
+    // ignore if read-only
+  }
+  // Persist to Azure Cosmos DB (MongoDB)
+  if (mongoCollection) {
+    const snapshot = JSON.parse(JSON.stringify(db));
+    pendingMongoWrite = pendingMongoWrite
+      .then(() =>
+        mongoCollection.replaceOne(
+          { _id: 'main' },
+          { _id: 'main', data: snapshot, updatedAt: new Date().toISOString() },
+          { upsert: true }
+        )
+      )
+      .catch((err) => {
+        console.error('Cosmos DB save error:', err.message);
+      });
+  }
 }
 
-// Public profile returned to OTHER users — NEVER exposes fullName, email, or billingHistory
+// Public profile returned to OTHER users — NEVER exposes fullName, email, billingHistory, or isAdmin
 export function sanitizePublicUser(user) {
   if (!user) return null;
   const {
@@ -152,6 +300,8 @@ export function sanitizePublicUser(user) {
     billingHistory,
     tokenBalance,
     subscription,
+    isAdmin,
+    pushSubscriptions,
     ...publicFields
   } = user;
   return {

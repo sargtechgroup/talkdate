@@ -24,8 +24,9 @@ import {
   PAID_EMOJI_PACKS
 } from './data.js';
 import { calculateMatchPotential, countWords } from './matching.js';
-import { loadDb, saveDb, sanitizePublicUser, sanitizeSelfUser } from './store.js';
+import { initStorage, getStorageMode, loadDb, saveDb, sanitizePublicUser, sanitizeSelfUser } from './store.js';
 import { moderateText, moderateVideoFrame } from './moderation.js';
+import { ensureVapidConfigured, sendPushToUser } from './push.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -71,11 +72,21 @@ function authMiddleware(req, res, next) {
     const db = loadDb();
     const user = db.users.find((u) => u.id === decoded.userId);
     if (!user) return res.status(401).json({ error: 'User not found' });
+    if (user.suspended && !user.isAdmin) {
+      return res.status(403).json({ error: 'Your account has been suspended by Site Administration.' });
+    }
     req.user = user;
     next();
   } catch {
     return res.status(401).json({ error: 'Invalid or expired session' });
   }
+}
+
+function adminMiddleware(req, res, next) {
+  if (!req.user?.isAdmin) {
+    return res.status(403).json({ error: 'Admin access required.' });
+  }
+  next();
 }
 
 // ── Public Config ──────────────────────────────────────────────────────────
@@ -218,6 +229,9 @@ app.post('/api/auth/login', (req, res) => {
   if (!user || !bcrypt.compareSync(String(password || ''), user.passwordHash)) {
     return res.status(401).json({ error: 'Invalid email or password.' });
   }
+  if (user.suspended && !user.isAdmin) {
+    return res.status(403).json({ error: 'This account has been suspended by Site Administration.' });
+  }
   const token = createToken(user.id);
   res.json({ token, user: sanitizeSelfUser(user) });
 });
@@ -298,7 +312,7 @@ app.get('/api/discover', authMiddleware, (req, res) => {
   const likedMe = new Set(db.likes.filter((l) => l.to === viewer.id).map((l) => l.from));
 
   const results = db.users
-    .filter((u) => u.id !== viewer.id)
+    .filter((u) => u.id !== viewer.id && !u.isAdmin && !u.suspended)
     .filter((u) => {
       if (minAge && u.age < Number(minAge)) return false;
       if (maxAge && u.age > Number(maxAge)) return false;
@@ -352,6 +366,13 @@ app.post('/api/likes', authMiddleware, (req, res) => {
   }
 
   saveDb(db);
+  if (mutual) {
+    sendPushToUser(targetUserId, {
+      title: '💘 New Mutual Match on TalkDate!',
+      body: `You and @${req.user.screenName} matched! Start chatting or request a Video Date.`,
+      tag: 'match'
+    });
+  }
   res.json({ liked: true, mutualMatch: mutual });
 });
 
@@ -443,8 +464,15 @@ app.post('/api/messages/:otherUserId', authMiddleware, (req, res) => {
   db.messages.push(msg);
   saveDb(db);
 
-  // Deliver live over WebSocket if recipient is online
+  // Deliver live over WebSocket if recipient is online + send Push Notification if away
   sendToUserWs(otherId, { type: 'chat_message', message: msg });
+  sendPushToUser(otherId, {
+    title: resolvedEmoji?.paid
+      ? `✨ @${sender.screenName} sent a Paid Emoji ${resolvedEmoji.symbol}`
+      : `💬 New message from @${sender.screenName}`,
+    body: msg.text || `Sent ${resolvedEmoji?.label || 'a reaction'}`,
+    tag: `chat-${sender.id}`
+  });
   res.status(201).json({ message: msg });
 });
 
@@ -640,6 +668,100 @@ app.post('/api/video-events', authMiddleware, (req, res) => {
   db.videoEvents.unshift(newEvent);
   saveDb(db);
   res.status(201).json({ event: { ...newEvent, status: getEventStatus(newEvent) } });
+});
+
+// ── Push Notification Endpoints (Web Push + Capacitor Mobile) ──────────────
+app.get('/api/push/vapid-public-key', authMiddleware, (_req, res) => {
+  const publicKey = ensureVapidConfigured();
+  res.json({ publicKey });
+});
+
+app.post('/api/push/subscribe', authMiddleware, (req, res) => {
+  const { subscription } = req.body || {};
+  if (!subscription) return res.status(400).json({ error: 'Subscription object is required.' });
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  user.pushSubscriptions = user.pushSubscriptions || [];
+  const key = subscription.endpoint || subscription.token;
+  if (key && !user.pushSubscriptions.some((s) => (s.endpoint || s.token) === key)) {
+    user.pushSubscriptions.push(subscription);
+    saveDb(db);
+  }
+  res.json({ subscribed: true });
+});
+
+// ── Private Admin Dashboard API (Site Admins Only) ─────────────────────────
+app.get('/api/admin/overview', authMiddleware, adminMiddleware, (_req, res) => {
+  const db = loadDb();
+  const members = db.users.filter((u) => !u.isAdmin);
+  const activeSubscribers = members.filter((u) => u.subscription?.active).length;
+
+  let totalRevenueCad = 0;
+  let totalTokensSpent = 0;
+  const allBilling = [];
+
+  for (const u of members) {
+    for (const inv of u.billingHistory || []) {
+      totalRevenueCad += Number(inv.amountCad || 0);
+      totalTokensSpent += Number(inv.tokensUsed || 0);
+      allBilling.push({
+        ...inv,
+        screenName: u.screenName,
+        fullName: u.fullName,
+        email: u.email
+      });
+    }
+  }
+  allBilling.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+  res.json({
+    storageMode: getStorageMode(),
+    stats: {
+      totalMembers: members.length,
+      activeSubscribers,
+      suspendedMembers: members.filter((u) => u.suspended).length,
+      totalRevenueCad: Number(totalRevenueCad.toFixed(2)),
+      totalTokensSpent,
+      totalTokensInWallets: members.reduce((acc, u) => acc + (u.tokenBalance || 0), 0),
+      totalAiFlags: (db.moderationLogs || []).length
+    },
+    members: members.map((u) => ({
+      id: u.id,
+      screenName: u.screenName,
+      fullName: u.fullName, // Private legal name visible ONLY to Site Admins
+      email: u.email,
+      age: u.age,
+      location: u.location,
+      gender: u.gender,
+      subscriptionActive: Boolean(u.subscription?.active),
+      tokenBalance: u.tokenBalance || 0,
+      ownedEmojiPacks: (u.ownedEmojiPacks || []).length,
+      suspended: Boolean(u.suspended),
+      createdAt: u.createdAt
+    })),
+    moderationLogs: (db.moderationLogs || []).slice(0, 50),
+    billingLedger: allBilling.slice(0, 50)
+  });
+});
+
+app.post('/api/admin/users/:userId/suspend', authMiddleware, adminMiddleware, (req, res) => {
+  const { suspended } = req.body || {};
+  const db = loadDb();
+  const target = db.users.find((u) => u.id === req.params.userId && !u.isAdmin);
+  if (!target) return res.status(404).json({ error: 'Member not found.' });
+  target.suspended = Boolean(suspended);
+  db.moderationLogs = db.moderationLogs || [];
+  db.moderationLogs.unshift({
+    id: `mod-${uuidv4().slice(0, 8)}`,
+    type: target.suspended ? 'admin_suspended' : 'admin_restored',
+    screenName: `@${target.screenName}`,
+    reason: target.suspended
+      ? `Account suspended by Admin (@${req.user.screenName})`
+      : `Account restored by Admin (@${req.user.screenName})`,
+    createdAt: new Date().toISOString()
+  });
+  saveDb(db);
+  res.json({ userId: target.id, suspended: target.suspended });
 });
 
 // Serve built frontend in production
@@ -985,18 +1107,141 @@ wss.on('connection', (ws) => {
       if (!targetUserId || targetUserId === ws.userId) return;
       const targetUser = db.users.find((u) => u.id === targetUserId);
       const targetSockets = clientsByUserId.get(targetUserId);
-      if (!targetUser || !targetSockets || targetSockets.size === 0) {
-        sendJson(ws, {
-          type: 'video_date_request_status',
-          status: 'offline',
-          message: `@${targetUser?.screenName || 'User'} is currently offline.`
-        });
-        return;
-      }
+      if (!targetUser) return;
 
       const requestId = `vreq-${uuidv4().slice(0, 8)}`;
       const matchPotential = calculateMatchPotential(targetUser, me);
       const resolvedEventId = eventId || ws.currentEventId || db.videoEvents[0]?.id || 'evt-open-lounge';
+
+      // Always send a Push Notification so they get alerted even if the app is closed!
+      sendPushToUser(targetUserId, {
+        title: `📹 Incoming Video Date Request from @${me.screenName}!`,
+        body: `${matchPotential.overall}% Match Potential — Open TalkDate to join face-to-face now.`,
+        tag: `video-req-${me.id}`
+      });
+
+      if (!targetSockets || targetSockets.size === 0) {
+        sendJson(ws, {
+          type: 'video_date_request_status',
+          status: 'offline',
+          message: `@${targetUser.screenName} is away right now — we sent them a Push Notification!`
+        });
+        return;
+      }
+
+      for (const sock of targetSockets) {
+        sendJson(sock, {
+          type: 'incoming_video_date_request',
+          requestId,
+          eventId: resolvedEventId,
+          fromUser: sanitizePublicUser(me),
+          matchPotential
+        });
+      }
+      sendJson(ws, {
+        type: 'video_date_request_status',
+        status: 'sent',
+        requestId,
+        targetScreenName: targetUser.screenName
+      });
+      return;
+    }
+
+    if (data.type === 'video_date_response') {
+      const { fromUserId, accepted, eventId = 'evt-open-lounge' } = data;
+      const requesterSockets = clientsByUserId.get(fromUserId);
+      const requesterWs = requesterSockets ? [...requesterSockets].find((s) => s.readyState === 1) : null;
+      const requesterUser = db.users.find((u) => u.id === fromUserId);
+
+      if (!accepted) {
+        if (requesterWs) {
+          sendJson(requesterWs, {
+            type: 'video_date_request_status',
+            status: 'declined',
+            message: `@${me.screenName} declined the video date request.`
+          });
+        }
+        return;
+      }
+
+      if (!requesterWs || !requesterUser) {
+        sendJson(ws, {
+          type: 'video_date_request_status',
+          status: 'offline',
+          message: 'The user went offline before the video date could start.'
+        });
+        return;
+      }
+
+      // Clean up any existing rooms for both peers and pair them directly!
+      cleanupSocketFromEvents(requesterWs);
+      cleanupSocketFromEvents(ws);
+
+      requesterWs.currentEventId = eventId;
+      ws.currentEventId = eventId;
+      if (!eventLobbies.has(eventId)) eventLobbies.set(eventId, new Set());
+      eventLobbies.get(eventId).add(requesterWs);
+      eventLobbies.get(eventId).add(ws);
+
+      const roomId = `vroom-${uuidv4().slice(0, 8)}`;
+      requesterWs.currentRoomId = roomId;
+      ws.currentRoomId = roomId;
+      activeRooms.set(roomId, { eventId, peers: [requesterWs, ws], sparks: new Set() });
+
+      const matchForRequester = calculateMatchPotential(requesterUser, me);
+      const matchForAccepter = calculateMatchPotential(me, requesterUser);
+
+      const evtObj = db.videoEvents.find((e) => e.id === eventId) || db.videoEvents[0];
+
+      sendJson(requesterWs, {
+        type: 'direct_video_date_started',
+        eventId,
+        event: evtObj ? { ...evtObj, status: getEventStatus(evtObj) } : null,
+        roomId,
+        initiator: true,
+        partner: sanitizePublicUser(me),
+        matchPotential: matchForRequester
+      });
+      sendJson(ws, {
+        type: 'direct_video_date_started',
+        eventId,
+        event: evtObj ? { ...evtObj, status: getEventStatus(evtObj) } : null,
+        roomId,
+        initiator: false,
+        partner: sanitizePublicUser(requesterUser),
+        matchPotential: matchForAccepter
+      });
+      broadcastLobbyCount(eventId);
+      return;
+    }
+
+    // Direct 1-on-1 Video Date Request (from Event Roster OR from Messages)
+    if (data.type === 'video_date_request') {
+      const { targetUserId, eventId = null } = data;
+      if (!targetUserId || targetUserId === ws.userId) return;
+      const targetUser = db.users.find((u) => u.id === targetUserId);
+      const targetSockets = clientsByUserId.get(targetUserId);
+      if (!targetUser) return;
+
+      const requestId = `vreq-${uuidv4().slice(0, 8)}`;
+      const matchPotential = calculateMatchPotential(targetUser, me);
+      const resolvedEventId = eventId || ws.currentEventId || db.videoEvents[0]?.id || 'evt-open-lounge';
+
+      // Always send a Push Notification so they get alerted even if the app is closed!
+      sendPushToUser(targetUserId, {
+        title: `📹 Incoming Video Date Request from @${me.screenName}!`,
+        body: `${matchPotential.overall}% Match Potential — Open TalkDate to join face-to-face now.`,
+        tag: `video-req-${me.id}`
+      });
+
+      if (!targetSockets || targetSockets.size === 0) {
+        sendJson(ws, {
+          type: 'video_date_request_status',
+          status: 'offline',
+          message: `@${targetUser.screenName} is away right now — we sent them a Push Notification!`
+        });
+        return;
+      }
 
       for (const sock of targetSockets) {
         sendJson(sock, {
@@ -1143,6 +1388,9 @@ setInterval(() => {
   }
 }, 15000);
 
-server.listen(PORT, () => {
-  console.log(`DateFinder API & WebRTC Signaling Server running on http://localhost:${PORT}`);
+initStorage().then(() => {
+  ensureVapidConfigured();
+  server.listen(PORT, () => {
+    console.log(`TalkDate API & WebRTC Signaling Server running on http://localhost:${PORT} [${getStorageMode()}]`);
+  });
 });
