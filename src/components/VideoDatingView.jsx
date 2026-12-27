@@ -17,7 +17,9 @@ import {
   VolumeX,
   ShieldCheck,
   ShieldAlert,
-  CalendarClock
+  CalendarClock,
+  Send,
+  MessageCircle
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
 
@@ -182,6 +184,9 @@ export default function VideoDatingView({
   const [mutualSpark, setMutualSpark] = useState(false);
   const [aiWarning, setAiWarning] = useState('');
   const [roomRoster, setRoomRoster] = useState([]);
+  const [videoChatMessages, setVideoChatMessages] = useState([]);
+  const [videoChatInput, setVideoChatInput] = useState('');
+  const videoChatEndRef = useRef(null);
 
   // Host custom event modal (with From → To schedule)
   const [showHostModal, setShowHostModal] = useState(false);
@@ -278,6 +283,10 @@ export default function VideoDatingView({
       });
     }
   }, [roomState, partner, remoteHasVideo, remoteMuted]);
+
+  useEffect(() => {
+    videoChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [videoChatMessages]);
 
   useEffect(() => {
     if (roomState !== 'connected') return;
@@ -562,6 +571,13 @@ export default function VideoDatingView({
         return;
       }
 
+      if (msg.type === 'video_chat' && msg.message) {
+        setVideoChatMessages((prev) =>
+          prev.some((m) => m.id === msg.message.id) ? prev : [...prev, msg.message]
+        );
+        return;
+      }
+
       if (msg.type === 'video_frame') {
         if (msg.frame) {
           setRemoteRelayFrame(msg.frame);
@@ -627,6 +643,8 @@ export default function VideoDatingView({
             setSparkSent(false);
             setMutualSpark(false);
             setAiWarning('');
+            setVideoChatMessages([]);
+            setVideoChatInput('');
             setTimeLeft(activeEventRef.current?.roundSeconds || 300);
             showToast(`Connected face-to-face with @${msg.partner.screenName}!`);
             await setupPeerConnection(msg.roomId, msg.initiator);
@@ -716,8 +734,17 @@ export default function VideoDatingView({
     setRoomId(null);
     setAiWarning('');
     setRoomRoster([]);
+    setVideoChatMessages([]);
+    setVideoChatInput('');
     setRoomState('idle');
     loadEvents();
+  }
+
+  function handleSendVideoChat(e) {
+    e.preventDefault();
+    if (!roomId || !videoChatInput.trim()) return;
+    sendWs({ type: 'video_chat', roomId, text: videoChatInput.trim() });
+    setVideoChatInput('');
   }
 
   function flagPartnerToAi() {
@@ -1115,6 +1142,69 @@ export default function VideoDatingView({
             </div>
           )}
         </div>
+
+        {/* Live In-Call Text Chat (backup if voice has issues) */}
+        {roomState === 'connected' && partner && (
+          <div className="card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: '0.95rem' }}>
+                <MessageCircle size={17} color="#e11d48" /> Live Video Date Chat with @{partner.screenName}
+              </div>
+              <span style={{ fontSize: '0.76rem', color: 'var(--text-soft)' }}>
+                Great backup if voice is quiet • AI Moderated
+              </span>
+            </div>
+
+            <div
+              style={{
+                maxHeight: 190,
+                minHeight: 90,
+                overflowY: 'auto',
+                background: '#fffafb',
+                border: '1px solid var(--border)',
+                borderRadius: 14,
+                padding: 12,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8
+              }}
+            >
+              {videoChatMessages.length === 0 ? (
+                <div style={{ fontSize: '0.84rem', color: 'var(--text-soft)', textAlign: 'center', margin: 'auto 0' }}>
+                  Say hi to @{partner.screenName} here if you can&apos;t hear audio or want to share a quick note!
+                </div>
+              ) : (
+                videoChatMessages.map((m) => {
+                  const isMe = m.fromUserId === user.id;
+                  return (
+                    <div
+                      key={m.id}
+                      className={`msg-bubble ${isMe ? 'me' : 'them'}`}
+                      style={{ padding: '8px 13px', fontSize: '0.88rem' }}
+                    >
+                      <div style={{ fontSize: '0.7rem', opacity: 0.8, marginBottom: 2, fontWeight: 700 }}>
+                        @{m.fromScreenName}
+                      </div>
+                      <div>{m.text}</div>
+                    </div>
+                  );
+                })
+              )}
+              <div ref={videoChatEndRef} />
+            </div>
+
+            <form onSubmit={handleSendVideoChat} style={{ display: 'flex', gap: 8 }}>
+              <input
+                placeholder={`Type a live message to @${partner.screenName}...`}
+                value={videoChatInput}
+                onChange={(e) => setVideoChatInput(e.target.value)}
+              />
+              <button type="submit" className="btn btn-primary btn-sm">
+                <Send size={15} /> Send
+              </button>
+            </form>
+          </div>
+        )}
       </div>
     );
   }

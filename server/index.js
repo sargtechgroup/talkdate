@@ -949,6 +949,32 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (data.type === 'video_chat') {
+      const roomId = data.roomId || ws.currentRoomId;
+      const room = activeRooms.get(roomId);
+      if (!room) return;
+      const text = String(data.text || '').trim();
+      if (!text) return;
+
+      const check = moderateText(text, 'Live Video Chat');
+      if (!check.allowed) {
+        sendJson(ws, { type: 'ai_warning', reason: check.reason, strikes: ws.aiStrikes || 1 });
+        return;
+      }
+
+      const chatMsg = {
+        id: `vchat-${uuidv4().slice(0, 8)}`,
+        fromUserId: ws.userId,
+        fromScreenName: me.screenName,
+        text,
+        createdAt: new Date().toISOString()
+      };
+      for (const peer of room.peers) {
+        sendJson(peer, { type: 'video_chat', roomId, message: chatMsg });
+      }
+      return;
+    }
+
     if (data.type === 'video_spark') {
       const roomId = data.roomId || ws.currentRoomId;
       const room = activeRooms.get(roomId);
