@@ -11,12 +11,29 @@ import {
   Clock,
   Plus,
   RefreshCw,
-  Camera
+  Camera,
+  SwitchCamera,
+  Volume2
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
 
 const ICE_CONFIG = {
-  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:global.stun.twilio.com:3478' },
+    {
+      urls: [
+        'turn:openrelay.metered.ca:80',
+        'turn:openrelay.metered.ca:443',
+        'turn:openrelay.metered.ca:443?transport=tcp'
+      ],
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    }
+  ],
+  iceCandidatePoolSize: 6
 };
 
 // Creates a smooth animated canvas video stream if the user has no physical webcam
@@ -36,7 +53,6 @@ function createDemoCanvasStream(name = 'You') {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 640, 480);
 
-    // Animated floating glow circles
     for (let i = 0; i < 4; i++) {
       const x = 320 + Math.sin(frame * 0.02 + i * 1.5) * 180;
       const y = 240 + Math.cos(frame * 0.017 + i * 1.8) * 120;
@@ -46,7 +62,6 @@ function createDemoCanvasStream(name = 'You') {
       ctx.fill();
     }
 
-    // Avatar badge
     ctx.beginPath();
     ctx.arc(320, 200, 64, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(255,255,255,0.12)';
@@ -58,7 +73,7 @@ function createDemoCanvasStream(name = 'You') {
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 42px Inter, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(name.slice(0, 1).toUpperCase(), 320, 215);
+    ctx.fillText(name.slice(0, 2).toUpperCase(), 320, 215);
 
     ctx.font = '600 22px Inter, sans-serif';
     ctx.fillText(`${name} (Virtual Camera)`, 320, 310);
@@ -78,7 +93,7 @@ export default function VideoDatingView({
   user,
   config,
   wsRef,
-  wsEvent,
+  subscribeWs,
   onGoToStore,
   showToast
 }) {
@@ -90,7 +105,11 @@ export default function VideoDatingView({
   const [partnerMatch, setPartnerMatch] = useState(null);
   const [camEnabled, setCamEnabled] = useState(true);
   const [micEnabled, setMicEnabled] = useState(true);
+  const [facingMode, setFacingMode] = useState('user'); // 'user' | 'environment'
   const [usingVirtualCam, setUsingVirtualCam] = useState(false);
+  const [rtcStatus, setRtcStatus] = useState('idle'); // idle | connecting | connected | failed
+  const [remoteHasVideo, setRemoteHasVideo] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [timeLeft, setTimeLeft] = useState(300);
   const [floatingReactions, setFloatingReactions] = useState([]);
   const [sparkSent, setSparkSent] = useState(false);
@@ -104,7 +123,14 @@ export default function VideoDatingView({
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const localStreamRef = useRef(null);
+  const remoteStreamRef = useRef(null);
   const pcRef = useRef(null);
+  const pendingIceRef = useRef([]);
+  const activeEventRef = useRef(null);
+
+  useEffect(() => {
+    activeEventRef.current = activeEvent;
+  }, [activeEvent]);
 
   const ownedPacks = new Set(user.ownedEmojiPacks || []);
   const availablePaidEmojis = (config?.paidEmojiPacks || [])
@@ -127,6 +153,24 @@ export default function VideoDatingView({
     };
   }, []);
 
+  // Re-attach local & remote video elements whenever roomState/partner mounts them
+  useEffect(() => {
+    if (localVideoRef.current && localStreamRef.current) {
+      localVideoRef.current.srcObject = localStreamRef.current;
+      localVideoRef.current.play().catch(() => {});
+    }
+  }, [activeEvent, roomState]);
+
+  useEffect(() => {
+    if (remoteVideoRef.current && remoteStreamRef.current) {
+      remoteVideoRef.current.srcObject = remoteStreamRef.current;
+      remoteVideoRef.current
+        .play()
+        .then(() => setAutoplayBlocked(false))
+        .catch(() => setAutoplayBlocked(true));
+    }
+  }, [roomState, partner, remoteHasVideo]);
+
   // Countdown timer when connected
   useEffect(() => {
     if (roomState !== 'connected') return;
@@ -142,36 +186,59 @@ export default function VideoDatingView({
     }
   }
 
-  async function startLocalMedia() {
-    if (localStreamRef.current) return localStreamRef.current;
+  async function startLocalMedia(desiredFacing = facingMode, forceRestart = false) {
+    if (localStreamRef.current && !forceRestart) {
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+        localVideoRef.current.play().catch(() => {});
+      }
+      return localStreamRef.current;
+    }
+
+    if (forceRestart && localStreamRef.current) {
+      if (localStreamRef.current._demoInterval) clearInterval(localStreamRef.current._demoInterval);
+      localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
+    }
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: desiredFacing, width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: true
+      });
       localStreamRef.current = stream;
       setUsingVirtualCam(false);
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = stream;
+        localVideoRef.current.play().catch(() => {});
       }
       return stream;
     } catch {
-      // Fallback to virtual camera canvas stream so user can still test real WebRTC video
       const demoStream = createDemoCanvasStream(`@${user.screenName}`);
       localStreamRef.current = demoStream;
       setUsingVirtualCam(true);
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = demoStream;
+        localVideoRef.current.play().catch(() => {});
       }
-      showToast('No physical camera detected — Virtual WebRTC Camera enabled so you can still test live video!');
+      showToast('Camera unavailable — Virtual WebRTC Camera enabled so you can still connect!');
       return demoStream;
     }
   }
 
   function closePeerConnection() {
+    pendingIceRef.current = [];
     if (pcRef.current) {
       pcRef.current.onicecandidate = null;
       pcRef.current.ontrack = null;
+      pcRef.current.onconnectionstatechange = null;
       pcRef.current.close();
       pcRef.current = null;
     }
+    remoteStreamRef.current = null;
+    setRemoteHasVideo(false);
+    setRtcStatus('idle');
+    setAutoplayBlocked(false);
     if (remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = null;
     }
@@ -189,17 +256,46 @@ export default function VideoDatingView({
     sendWs({ type: 'leave_room' });
   }
 
+  async function flushPendingIce() {
+    const pc = pcRef.current;
+    if (!pc || !pc.remoteDescription) return;
+    const queued = [...pendingIceRef.current];
+    pendingIceRef.current = [];
+    for (const cand of queued) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(cand));
+      } catch {
+        // ignore stale candidate
+      }
+    }
+  }
+
   async function setupPeerConnection(activeRoomId, isInitiator) {
     closePeerConnection();
+    setRtcStatus('connecting');
     const stream = await startLocalMedia();
     const pc = new RTCPeerConnection(ICE_CONFIG);
     pcRef.current = pc;
 
+    const inboundStream = new MediaStream();
+    remoteStreamRef.current = inboundStream;
+
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
     pc.ontrack = (event) => {
-      if (remoteVideoRef.current && event.streams[0]) {
-        remoteVideoRef.current.srcObject = event.streams[0];
+      if (event.streams && event.streams[0]) {
+        remoteStreamRef.current = event.streams[0];
+      } else if (event.track) {
+        inboundStream.addTrack(event.track);
+        remoteStreamRef.current = inboundStream;
+      }
+      setRemoteHasVideo(true);
+      if (remoteVideoRef.current) {
+        remoteVideoRef.current.srcObject = remoteStreamRef.current;
+        remoteVideoRef.current
+          .play()
+          .then(() => setAutoplayBlocked(false))
+          .catch(() => setAutoplayBlocked(true));
       }
     };
 
@@ -213,70 +309,83 @@ export default function VideoDatingView({
       }
     };
 
+    pc.onconnectionstatechange = () => {
+      const st = pc.connectionState;
+      if (st === 'connected') setRtcStatus('connected');
+      else if (st === 'failed' || st === 'disconnected') setRtcStatus('failed');
+      else if (st === 'connecting') setRtcStatus('connecting');
+    };
+
     if (isInitiator) {
-      const offer = await pc.createOffer();
+      const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
       await pc.setLocalDescription(offer);
       sendWs({ type: 'webrtc_offer', roomId: activeRoomId, offer });
     }
   }
 
-  // Handle incoming WebSocket signaling events
+  // Subscribe directly to EVERY WebSocket message (no React state batching drops!)
   useEffect(() => {
-    if (!wsEvent) return;
-
-    (async () => {
-      if (wsEvent.type === 'waiting_for_partner') {
+    if (!subscribeWs) return;
+    const unsubscribe = subscribeWs(async (msg) => {
+      if (msg.type === 'waiting_for_partner') {
         setRoomState('waiting');
-      } else if (wsEvent.type === 'partner_found') {
-        setRoomId(wsEvent.roomId);
-        setPartner(wsEvent.partner);
-        setPartnerMatch(wsEvent.matchPotential);
+      } else if (msg.type === 'partner_found') {
+        setRoomId(msg.roomId);
+        setPartner(msg.partner);
+        setPartnerMatch(msg.matchPotential);
         setRoomState('connected');
         setSparkSent(false);
         setMutualSpark(false);
-        setTimeLeft(activeEvent?.roundSeconds || 300);
-        showToast(`Connected face-to-face with @${wsEvent.partner.screenName}!`);
-        await setupPeerConnection(wsEvent.roomId, wsEvent.initiator);
-      } else if (wsEvent.type === 'webrtc_offer') {
+        setTimeLeft(activeEventRef.current?.roundSeconds || 300);
+        showToast(`Connected face-to-face with @${msg.partner.screenName}!`);
+        await setupPeerConnection(msg.roomId, msg.initiator);
+      } else if (msg.type === 'webrtc_offer') {
         if (!pcRef.current) {
-          await setupPeerConnection(wsEvent.roomId, false);
+          await setupPeerConnection(msg.roomId, false);
         }
-        await pcRef.current.setRemoteDescription(new RTCSessionDescription(wsEvent.offer));
+        await pcRef.current.setRemoteDescription(new RTCSessionDescription(msg.offer));
+        await flushPendingIce();
         const answer = await pcRef.current.createAnswer();
         await pcRef.current.setLocalDescription(answer);
-        sendWs({ type: 'webrtc_answer', roomId: wsEvent.roomId, answer });
-      } else if (wsEvent.type === 'webrtc_answer') {
+        sendWs({ type: 'webrtc_answer', roomId: msg.roomId, answer });
+      } else if (msg.type === 'webrtc_answer') {
         if (pcRef.current) {
-          await pcRef.current.setRemoteDescription(new RTCSessionDescription(wsEvent.answer));
+          await pcRef.current.setRemoteDescription(new RTCSessionDescription(msg.answer));
+          await flushPendingIce();
         }
-      } else if (wsEvent.type === 'webrtc_ice') {
-        if (pcRef.current && wsEvent.candidate) {
-          try {
-            await pcRef.current.addIceCandidate(new RTCIceCandidate(wsEvent.candidate));
-          } catch {
-            // ignore late ICE
+      } else if (msg.type === 'webrtc_ice') {
+        if (msg.candidate) {
+          if (pcRef.current && pcRef.current.remoteDescription) {
+            try {
+              await pcRef.current.addIceCandidate(new RTCIceCandidate(msg.candidate));
+            } catch {
+              // ignore
+            }
+          } else {
+            pendingIceRef.current.push(msg.candidate);
           }
         }
-      } else if (wsEvent.type === 'partner_left') {
+      } else if (msg.type === 'partner_left') {
         closePeerConnection();
         setPartner(null);
         setRoomState('lobby');
-        showToast('Your video date partner left the room. Click "Find Face-to-Face Match" for your next date!');
-      } else if (wsEvent.type === 'video_reaction') {
+        showToast('Your video date partner left. Click "Find Face-to-Face Match" for your next date!');
+      } else if (msg.type === 'video_reaction') {
         const id = `${Date.now()}-${Math.random()}`;
         const left = 18 + Math.random() * 64;
-        setFloatingReactions((prev) => [...prev, { id, emoji: wsEvent.emoji, fromName: wsEvent.fromName, left }]);
+        setFloatingReactions((prev) => [...prev, { id, emoji: msg.emoji, fromName: msg.fromName, left }]);
         setTimeout(() => {
           setFloatingReactions((prev) => prev.filter((r) => r.id !== id));
         }, 2700);
-      } else if (wsEvent.type === 'partner_sparked') {
-        showToast(`${wsEvent.fromName} sent you a Spark ❤️ during this video date!`);
-      } else if (wsEvent.type === 'mutual_video_spark') {
+      } else if (msg.type === 'partner_sparked') {
+        showToast(`${msg.fromName} sent you a Spark ❤️ during this video date!`);
+      } else if (msg.type === 'mutual_video_spark') {
         setMutualSpark(true);
         showToast('Mutual Video Spark! You are now matched and can chat anytime!');
       }
-    })();
-  }, [wsEvent]);
+    });
+    return unsubscribe;
+  }, [subscribeWs]);
 
   async function enterEvent(evt) {
     if (!user.subscription?.active) {
@@ -323,6 +432,28 @@ export default function VideoDatingView({
     setMicEnabled(next);
   }
 
+  async function switchPhoneCamera() {
+    const nextFacing = facingMode === 'user' ? 'environment' : 'user';
+    setFacingMode(nextFacing);
+    const newStream = await startLocalMedia(nextFacing, true);
+    if (pcRef.current) {
+      const newVideoTrack = newStream.getVideoTracks()[0];
+      const sender = pcRef.current.getSenders().find((s) => s.track && s.track.kind === 'video');
+      if (sender && newVideoTrack) {
+        await sender.replaceTrack(newVideoTrack);
+      }
+    }
+  }
+
+  function handleTapToPlayRemote() {
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current
+        .play()
+        .then(() => setAutoplayBlocked(false))
+        .catch(() => {});
+    }
+  }
+
   function sendVideoReaction(emoji) {
     if (!roomId) return;
     sendWs({ type: 'video_reaction', roomId, emoji });
@@ -365,13 +496,22 @@ export default function VideoDatingView({
         {/* Event Header */}
         <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span className="live-dot" />
               <span className="badge badge-rose">LIVE VIDEO DATING EVENT</span>
               {roomState === 'connected' && (
-                <span className="badge badge-gold">
-                  <Clock size={12} /> Round Timer: {mm}:{ss}
-                </span>
+                <>
+                  <span className="badge badge-gold">
+                    <Clock size={12} /> Round Timer: {mm}:{ss}
+                  </span>
+                  <span className={`badge ${rtcStatus === 'connected' ? 'badge-emerald' : 'badge-purple'}`}>
+                    {rtcStatus === 'connected'
+                      ? 'HD Video Connected'
+                      : rtcStatus === 'failed'
+                      ? 'Reconnecting Video...'
+                      : 'Connecting Video...'}
+                  </span>
+                </>
               )}
             </div>
             <h2 style={{ fontSize: '1.5rem', marginTop: 4 }}>{activeEvent.title}</h2>
@@ -412,7 +552,30 @@ export default function VideoDatingView({
           <div className="video-tile">
             {roomState === 'connected' && partner ? (
               <>
-                <video ref={remoteVideoRef} autoPlay playsInline />
+                <video
+                  ref={remoteVideoRef}
+                  autoPlay
+                  playsInline
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+                {!remoteHasVideo && (
+                  <div style={{ position: 'absolute', textAlign: 'center', padding: 20 }}>
+                    <Video size={34} color="#e11d48" style={{ marginBottom: 8 }} />
+                    <div style={{ fontWeight: 700 }}>Connecting camera with @{partner.screenName}...</div>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      Negotiating encrypted peer-to-peer video
+                    </div>
+                  </div>
+                )}
+                {autoplayBlocked && (
+                  <button
+                    className="btn btn-primary"
+                    style={{ position: 'absolute', zIndex: 10 }}
+                    onClick={handleTapToPlayRemote}
+                  >
+                    <Volume2 size={16} /> Tap to Start Partner Video &amp; Audio
+                  </button>
+                )}
                 <div className="video-label">
                   <span className="live-dot" /> @{partner.screenName}, {partner.age} • {partner.location}
                 </div>
@@ -425,7 +588,7 @@ export default function VideoDatingView({
               </>
             ) : (
               <div style={{ textAlign: 'center', padding: 28, maxWidth: 380 }}>
-                <Video size={42} color="#fb7185" style={{ marginBottom: 12 }} />
+                <Video size={42} color="#e11d48" style={{ marginBottom: 12 }} />
                 <h3 style={{ marginBottom: 8 }}>
                   {roomState === 'waiting'
                     ? 'Pairing you with a face-to-face match...'
@@ -433,7 +596,7 @@ export default function VideoDatingView({
                 </h3>
                 <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)', marginBottom: 16 }}>
                   {roomState === 'waiting'
-                    ? 'Tip: Open DateFinder in a second browser tab (logged in as Demo 2: Liam) and click "Find Face-to-Face Match" in the same event to connect live over WebRTC!'
+                    ? 'Waiting for another member in this event to click "Find Face-to-Face Match".'
                     : 'Click "Find Face-to-Face Match" above to be paired live on camera with another member in this event.'}
                 </p>
                 {roomState !== 'waiting' && (
@@ -448,7 +611,7 @@ export default function VideoDatingView({
 
         {/* Controls + Live Paid Emoji Reactions */}
         <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
-          <div style={{ display: 'flex', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button className={`btn ${camEnabled ? 'btn-secondary' : 'btn-primary'} btn-sm`} onClick={toggleCam}>
               {camEnabled ? <Video size={15} /> : <VideoOff size={15} />}
               {camEnabled ? 'Camera On' : 'Camera Off'}
@@ -457,6 +620,11 @@ export default function VideoDatingView({
               {micEnabled ? <Mic size={15} /> : <MicOff size={15} />}
               {micEnabled ? 'Mic On' : 'Mic Muted'}
             </button>
+            {!usingVirtualCam && (
+              <button className="btn btn-secondary btn-sm" onClick={switchPhoneCamera} title="Switch Front / Back Camera">
+                <SwitchCamera size={15} /> Flip Cam
+              </button>
+            )}
             {roomState === 'connected' && (
               <button
                 className={`btn ${mutualSpark ? 'btn-gold' : 'btn-primary'} btn-sm`}

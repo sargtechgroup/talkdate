@@ -24,10 +24,15 @@ export default function App() {
   const [chatPartner, setChatPartner] = useState(null);
   const [toast, setToast] = useState('');
   const [incomingMessage, setIncomingMessage] = useState(null);
-  const [wsEvent, setWsEvent] = useState(null);
 
   const wsRef = useRef(null);
+  const wsListenersRef = useRef(new Set());
   const toastTimer = useRef(null);
+
+  function subscribeWs(listener) {
+    wsListenersRef.current.add(listener);
+    return () => wsListenersRef.current.delete(listener);
+  }
 
   function showToast(msg) {
     setToast(msg);
@@ -74,7 +79,9 @@ export default function App() {
         if (data.type === 'chat_message') {
           setIncomingMessage(data.message);
         } else {
-          setWsEvent({ ...data, _ts: Date.now() });
+          for (const listener of wsListenersRef.current) {
+            listener(data);
+          }
         }
       } catch {
         // ignore
@@ -243,7 +250,7 @@ export default function App() {
               user={user}
               config={config}
               wsRef={wsRef}
-              wsEvent={wsEvent}
+              subscribeWs={subscribeWs}
               onGoToStore={() => setTab('store')}
               showToast={showToast}
             />
