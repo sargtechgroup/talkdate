@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Send, Smile, Lock, Crown, Sparkles } from 'lucide-react';
+import { Send, Smile, Lock, Crown, Sparkles, Video } from 'lucide-react';
 import { apiRequest } from '../api.js';
 
 export default function ChatView({
@@ -7,6 +7,7 @@ export default function ChatView({
   config,
   initialPartner,
   incomingMessage,
+  onRequestVideoDate,
   onGoToStore,
   onUserUpdate,
   showToast
@@ -236,9 +237,18 @@ export default function ChatView({
                     </div>
                   </div>
                 </div>
-                <span className="badge badge-rose">
-                  <Sparkles size={12} /> Mutual Match
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => onRequestVideoDate?.(activePartner.id)}
+                  >
+                    <Video size={14} /> Request Video Date
+                  </button>
+                  <span className="badge badge-rose">
+                    <Sparkles size={12} /> Mutual Match
+                  </span>
+                </div>
               </div>
 
               <div className="chat-messages">

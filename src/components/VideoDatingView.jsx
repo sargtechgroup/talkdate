@@ -159,6 +159,9 @@ export default function VideoDatingView({
   config,
   wsRef,
   subscribeWs,
+  onRequestVideoDate,
+  pendingDirectSession,
+  onConsumeDirectSession,
   onGoToStore,
   showToast
 }) {
@@ -230,6 +233,28 @@ export default function VideoDatingView({
       showToast(err.message);
     }
   }
+
+  // Handle direct accepted Video Date Request when navigated here from another tab (e.g. Messages)
+  useEffect(() => {
+    if (!pendingDirectSession) return;
+    const session = pendingDirectSession;
+    onConsumeDirectSession?.();
+    signalChainRef.current = signalChainRef.current.then(async () => {
+      if (session.event) setActiveEvent(session.event);
+      setRoomId(session.roomId);
+      setPartner(session.partner);
+      setPartnerMatch(session.matchPotential);
+      setRoomState('connected');
+      setSparkSent(false);
+      setMutualSpark(false);
+      setAiWarning('');
+      setVideoChatMessages([]);
+      setVideoChatInput('');
+      setTimeLeft(session.event?.roundSeconds || 300);
+      showToast(`Video Date accepted! Connecting face-to-face with @${session.partner.screenName}...`);
+      await setupPeerConnection(session.roomId, session.initiator);
+    });
+  }, [pendingDirectSession]);
 
   useEffect(() => {
     loadEvents();
@@ -942,6 +967,16 @@ export default function VideoDatingView({
                     <span className={`badge ${statusBadge}`} style={{ fontSize: '0.68rem' }}>
                       {statusLabel}
                     </span>
+                    {!isMe && member.roomStatus !== 'in_call' && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        style={{ padding: '5px 10px', fontSize: '0.74rem' }}
+                        onClick={() => onRequestVideoDate?.(member.id, activeEvent.id)}
+                      >
+                        <Video size={12} /> Request Date
+                      </button>
+                    )}
                   </div>
                 );
               })}

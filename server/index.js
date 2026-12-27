@@ -975,6 +975,111 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    // Direct 1-on-1 Video Date Request (from Event Roster OR from Messages)
+    if (data.type === 'video_date_request') {
+      const { targetUserId, eventId = null } = data;
+      if (!targetUserId || targetUserId === ws.userId) return;
+      const targetUser = db.users.find((u) => u.id === targetUserId);
+      const targetSockets = clientsByUserId.get(targetUserId);
+      if (!targetUser || !targetSockets || targetSockets.size === 0) {
+        sendJson(ws, {
+          type: 'video_date_request_status',
+          status: 'offline',
+          message: `@${targetUser?.screenName || 'User'} is currently offline.`
+        });
+        return;
+      }
+
+      const requestId = `vreq-${uuidv4().slice(0, 8)}`;
+      const matchPotential = calculateMatchPotential(targetUser, me);
+      const resolvedEventId = eventId || ws.currentEventId || db.videoEvents[0]?.id || 'evt-open-lounge';
+
+      for (const sock of targetSockets) {
+        sendJson(sock, {
+          type: 'incoming_video_date_request',
+          requestId,
+          eventId: resolvedEventId,
+          fromUser: sanitizePublicUser(me),
+          matchPotential
+        });
+      }
+      sendJson(ws, {
+        type: 'video_date_request_status',
+        status: 'sent',
+        requestId,
+        targetScreenName: targetUser.screenName
+      });
+      return;
+    }
+
+    if (data.type === 'video_date_response') {
+      const { fromUserId, accepted, eventId = 'evt-open-lounge' } = data;
+      const requesterSockets = clientsByUserId.get(fromUserId);
+      const requesterWs = requesterSockets ? [...requesterSockets].find((s) => s.readyState === 1) : null;
+      const requesterUser = db.users.find((u) => u.id === fromUserId);
+
+      if (!accepted) {
+        if (requesterWs) {
+          sendJson(requesterWs, {
+            type: 'video_date_request_status',
+            status: 'declined',
+            message: `@${me.screenName} declined the video date request.`
+          });
+        }
+        return;
+      }
+
+      if (!requesterWs || !requesterUser) {
+        sendJson(ws, {
+          type: 'video_date_request_status',
+          status: 'offline',
+          message: 'The user went offline before the video date could start.'
+        });
+        return;
+      }
+
+      // Clean up any existing rooms for both peers and pair them directly!
+      cleanupSocketFromEvents(requesterWs);
+      cleanupSocketFromEvents(ws);
+
+      requesterWs.currentEventId = eventId;
+      ws.currentEventId = eventId;
+      if (!eventLobbies.has(eventId)) eventLobbies.set(eventId, new Set());
+      eventLobbies.get(eventId).add(requesterWs);
+      eventLobbies.get(eventId).add(ws);
+
+      const roomId = `vroom-${uuidv4().slice(0, 8)}`;
+      requesterWs.currentRoomId = roomId;
+      ws.currentRoomId = roomId;
+      activeRooms.set(roomId, { eventId, peers: [requesterWs, ws], sparks: new Set() });
+
+      const matchForRequester = calculateMatchPotential(requesterUser, me);
+      const matchForAccepter = calculateMatchPotential(me, requesterUser);
+
+      const evtObj = db.videoEvents.find((e) => e.id === eventId) || db.videoEvents[0];
+
+      sendJson(requesterWs, {
+        type: 'direct_video_date_started',
+        eventId,
+        event: evtObj ? { ...evtObj, status: getEventStatus(evtObj) } : null,
+        roomId,
+        initiator: true,
+        partner: sanitizePublicUser(me),
+        matchPotential: matchForRequester
+      });
+      sendJson(ws, {
+        type: 'direct_video_date_started',
+        eventId,
+        event: evtObj ? { ...evtObj, status: getEventStatus(evtObj) } : null,
+        roomId,
+        initiator: false,
+        partner: sanitizePublicUser(requesterUser),
+        matchPotential: matchForAccepter
+      });
+      broadcastLobbyCount(eventId);
+      return;
+    }
+
     if (data.type === 'video_spark') {
       const roomId = data.roomId || ws.currentRoomId;
       const room = activeRooms.get(roomId);

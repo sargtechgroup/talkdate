@@ -24,6 +24,8 @@ export default function App() {
   const [chatPartner, setChatPartner] = useState(null);
   const [toast, setToast] = useState('');
   const [incomingMessage, setIncomingMessage] = useState(null);
+  const [incomingVideoRequest, setIncomingVideoRequest] = useState(null);
+  const [pendingDirectSession, setPendingDirectSession] = useState(null);
 
   const wsRef = useRef(null);
   const wsListenersRef = useRef(new Set());
@@ -32,6 +34,29 @@ export default function App() {
   function subscribeWs(listener) {
     wsListenersRef.current.add(listener);
     return () => wsListenersRef.current.delete(listener);
+  }
+
+  function sendVideoDateRequest(targetUserId, eventId = null) {
+    if (!wsRef.current || wsRef.current.readyState !== 1) {
+      showToast('Reconnecting... try again in a second.');
+      return;
+    }
+    wsRef.current.send(JSON.stringify({ type: 'video_date_request', targetUserId, eventId }));
+  }
+
+  function respondVideoDateRequest(accepted) {
+    if (!incomingVideoRequest) return;
+    if (wsRef.current && wsRef.current.readyState === 1) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: 'video_date_response',
+          fromUserId: incomingVideoRequest.fromUser.id,
+          eventId: incomingVideoRequest.eventId,
+          accepted
+        })
+      );
+    }
+    setIncomingVideoRequest(null);
   }
 
   function showToast(msg) {
@@ -78,6 +103,21 @@ export default function App() {
         const data = JSON.parse(event.data);
         if (data.type === 'chat_message') {
           setIncomingMessage(data.message);
+        } else if (data.type === 'incoming_video_date_request') {
+          setIncomingVideoRequest(data);
+        } else if (data.type === 'video_date_request_status') {
+          if (data.status === 'sent') {
+            showToast(`📹 Video Date Request sent to @${data.targetScreenName}! Waiting for them to accept...`);
+          } else if (data.message) {
+            showToast(data.message);
+          }
+        } else if (data.type === 'direct_video_date_started') {
+          setIncomingVideoRequest(null);
+          setPendingDirectSession(data);
+          setTab('video');
+          for (const listener of wsListenersRef.current) {
+            listener(data);
+          }
         } else {
           for (const listener of wsListenersRef.current) {
             listener(data);
@@ -123,7 +163,47 @@ export default function App() {
     return (
       <>
         <AuthView config={config} onAuthSuccess={handleAuthSuccess} showToast={showToast} />
-        {toast && <div className="toast">{toast}</div>}
+        {incomingVideoRequest && (
+        <div className="modal-backdrop">
+          <div className="modal-card" style={{ maxWidth: 440, textAlign: 'center' }}>
+            <span className="badge badge-rose" style={{ marginBottom: 12 }}>
+              <Video size={13} /> INCOMING VIDEO DATE REQUEST
+            </span>
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
+              <img
+                src={
+                  incomingVideoRequest.fromUser?.photos?.[0] ||
+                  'https://images.unsplash.com/photo-1511367461989-f85a21fda167?auto=format&fit=crop&w=200&q=80'
+                }
+                alt={incomingVideoRequest.fromUser?.screenName}
+                style={{ width: 84, height: 84, borderRadius: '50%', objectFit: 'cover', border: '3px solid #e11d48' }}
+              />
+            </div>
+            <h3 style={{ fontSize: '1.45rem', marginBottom: 4 }}>
+              @{incomingVideoRequest.fromUser?.screenName}, {incomingVideoRequest.fromUser?.age}
+            </h3>
+            <div style={{ fontSize: '0.86rem', color: 'var(--text-muted)', marginBottom: 10 }}>
+              {incomingVideoRequest.fromUser?.location} •{' '}
+              <strong style={{ color: '#e11d48' }}>
+                {incomingVideoRequest.matchPotential?.overall || 80}% Match Potential
+              </strong>
+            </div>
+            <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginBottom: 20 }}>
+              wants to start a face-to-face Video Date with you right now!
+            </p>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => respondVideoDateRequest(false)}>
+                Decline
+              </button>
+              <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => respondVideoDateRequest(true)}>
+                <Video size={15} /> Accept Video Date
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && <div className="toast">{toast}</div>}
       </>
     );
   }
@@ -251,6 +331,9 @@ export default function App() {
               config={config}
               wsRef={wsRef}
               subscribeWs={subscribeWs}
+              onRequestVideoDate={sendVideoDateRequest}
+              pendingDirectSession={pendingDirectSession}
+              onConsumeDirectSession={() => setPendingDirectSession(null)}
               onGoToStore={() => setTab('store')}
               showToast={showToast}
             />
@@ -261,6 +344,7 @@ export default function App() {
               config={config}
               initialPartner={chatPartner}
               incomingMessage={incomingMessage}
+              onRequestVideoDate={sendVideoDateRequest}
               onGoToStore={() => setTab('store')}
               onUserUpdate={setUser}
               showToast={showToast}
@@ -284,6 +368,46 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {incomingVideoRequest && (
+        <div className="modal-backdrop">
+          <div className="modal-card" style={{ maxWidth: 440, textAlign: 'center' }}>
+            <span className="badge badge-rose" style={{ marginBottom: 12 }}>
+              <Video size={13} /> INCOMING VIDEO DATE REQUEST
+            </span>
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
+              <img
+                src={
+                  incomingVideoRequest.fromUser?.photos?.[0] ||
+                  'https://images.unsplash.com/photo-1511367461989-f85a21fda167?auto=format&fit=crop&w=200&q=80'
+                }
+                alt={incomingVideoRequest.fromUser?.screenName}
+                style={{ width: 84, height: 84, borderRadius: '50%', objectFit: 'cover', border: '3px solid #e11d48' }}
+              />
+            </div>
+            <h3 style={{ fontSize: '1.45rem', marginBottom: 4 }}>
+              @{incomingVideoRequest.fromUser?.screenName}, {incomingVideoRequest.fromUser?.age}
+            </h3>
+            <div style={{ fontSize: '0.86rem', color: 'var(--text-muted)', marginBottom: 10 }}>
+              {incomingVideoRequest.fromUser?.location} •{' '}
+              <strong style={{ color: '#e11d48' }}>
+                {incomingVideoRequest.matchPotential?.overall || 80}% Match Potential
+              </strong>
+            </div>
+            <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginBottom: 20 }}>
+              wants to start a face-to-face Video Date with you right now!
+            </p>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => respondVideoDateRequest(false)}>
+                Decline
+              </button>
+              <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => respondVideoDateRequest(true)}>
+                <Video size={15} /> Accept Video Date
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && <div className="toast">{toast}</div>}
     </div>
