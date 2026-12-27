@@ -59,6 +59,18 @@ jobs:
           tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_79A9E105352A4AC8A1390315CE5372D1 }}
           subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_48867A0B2C394E4F9F8BAB3B6132B004 }}
 
+      - name: Switch Azure Web App to Node.js 22 LTS & enable WebSockets
+        run: |
+          RG=$(az webapp list --query "[?name=='talkdate'].resourceGroup | [0]" -o tsv)
+          RG=${RG:-rg-talkdate}
+          echo "Configuring talkdate in resource group: $RG"
+          az webapp config set \
+            --name talkdate \
+            --resource-group "$RG" \
+            --linux-fx-version "NODE|22-lts" \
+            --startup-file "node server/index.js" \
+            --web-sockets-enabled true || true
+
       - name: Deploy to Azure Web App
         id: deploy-to-webapp
         uses: azure/webapps-deploy@v3
