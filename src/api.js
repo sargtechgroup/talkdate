@@ -1,0 +1,56 @@
+const TOKEN_KEY = 'datefinder_token';
+
+export function getToken() {
+  return localStorage.getItem(TOKEN_KEY) || '';
+}
+
+export function setToken(token) {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+export async function apiRequest(path, options = {}) {
+  const token = getToken();
+  const headers = {
+    ...(options.headers || {})
+  };
+  if (!(options.body instanceof FormData)) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch(path, {
+    ...options,
+    headers
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+export async function uploadPhotos(files) {
+  const formData = new FormData();
+  for (const file of files) {
+    formData.append('photos', file);
+  }
+  const res = await apiRequest('/api/uploads', {
+    method: 'POST',
+    body: formData
+  });
+  return res.urls || [];
+}
+
+export function getWsUrl() {
+  const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
+  return `${proto}://${window.location.host}/ws`;
+}
+
+export function countWords(text = '') {
+  return text
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+}

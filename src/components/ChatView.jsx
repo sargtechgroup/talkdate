@@ -1,0 +1,412 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Send, Smile, Lock, Crown, Sparkles } from 'lucide-react';
+import { apiRequest } from '../api.js';
+
+export default function ChatView({
+  user,
+  config,
+  initialPartner,
+  incomingMessage,
+  onGoToStore,
+  onUserUpdate,
+  showToast
+}) {
+  const [matches, setMatches] = useState([]);
+  const [activePartner, setActivePartner] = useState(initialPartner || null);
+  const [messages, setMessages] = useState([]);
+  const [text, setText] = useState('');
+  const [showEmojiTray, setShowEmojiTray] = useState(true);
+  const [selectedEmoji, setSelectedEmoji] = useState(null);
+  const endRef = useRef(null);
+
+  const ownedPacks = new Set(user.ownedEmojiPacks || []);
+
+  async function loadMatches() {
+    try {
+      const data = await apiRequest('/api/matches');
+      const list = data.matches || [];
+      setMatches(list);
+      if (!activePartner && list.length > 0) {
+        setActivePartner(list[0]);
+      }
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function loadMessages(partnerId) {
+    if (!partnerId) return;
+    try {
+      const data = await apiRequest(`/api/messages/${partnerId}`);
+      setMessages(data.messages || []);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  useEffect(() => {
+    loadMatches();
+  }, []);
+
+  useEffect(() => {
+    if (initialPartner) setActivePartner(initialPartner);
+  }, [initialPartner]);
+
+  useEffect(() => {
+    if (activePartner?.id) loadMessages(activePartner.id);
+  }, [activePartner?.id]);
+
+  useEffect(() => {
+    if (
+      incomingMessage &&
+      activePartner &&
+      (incomingMessage.from === activePartner.id || incomingMessage.to === activePartner.id)
+    ) {
+      setMessages((prev) =>
+        prev.some((m) => m.id === incomingMessage.id) ? prev : [...prev, incomingMessage]
+      );
+    }
+  }, [incomingMessage, activePartner]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  async function handleSend(e) {
+    if (e) e.preventDefault();
+    if (!activePartner) return;
+    if (!text.trim() && !selectedEmoji) return;
+
+    try {
+      const data = await apiRequest(`/api/messages/${activePartner.id}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          text,
+          emojiId: selectedEmoji?.id || null
+        })
+      });
+      setMessages((prev) => [...prev, data.message]);
+      setText('');
+      setSelectedEmoji(null);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function quickBuyPack(pack, payWith = 'tokens') {
+    try {
+      const res = await apiRequest('/api/billing/emoji-pack', {
+        method: 'POST',
+        body: JSON.stringify({ packId: pack.id, payWith })
+      });
+      onUserUpdate(res.user);
+      showToast(
+        payWith === 'tokens'
+          ? `Unlocked "${pack.name}" for ${pack.priceTokens} Tokens!`
+          : `Unlocked "${pack.name}" ($${pack.priceCad.toFixed(2)} CAD)!`
+      );
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+        <div>
+          <h2 style={{ fontSize: '1.9rem' }}>Messages &amp; Paid Emojis</h2>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+            Real-time chat with your mutual matches — send animated Paid Emojis to stand out.
+          </p>
+        </div>
+        <button className="btn btn-gold btn-sm" onClick={onGoToStore}>
+          <Crown size={15} /> Paid Emoji Store
+        </button>
+      </div>
+
+      {!user.subscription?.active && (
+        <div
+          className="card"
+          style={{
+            marginBottom: 16,
+            borderColor: 'rgba(245, 158, 11, 0.45)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 12,
+            flexWrap: 'wrap'
+          }}
+        >
+          <div>
+            <strong>Membership Required ($15.00 CAD / month)</strong>
+            <div style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+              Activate your $15 CAD monthly plan to send unlimited messages and join Video Dating Events.
+            </div>
+          </div>
+          <button className="btn btn-gold btn-sm" onClick={onGoToStore}>
+            Activate $15 CAD Plan
+          </button>
+        </div>
+      )}
+
+      <div className="chat-layout">
+        {/* Sidebar */}
+        <div className="chat-sidebar">
+          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-soft)', padding: '6px 8px' }}>
+            MUTUAL MATCHES ({matches.length})
+          </div>
+          {matches.length === 0 ? (
+            <div style={{ padding: 18, color: 'var(--text-muted)', fontSize: '0.86rem' }}>
+              No matches yet. Like someone in Discover or spark during a Video Dating Event!
+            </div>
+          ) : (
+            matches.map((m) => (
+              <button
+                key={m.id}
+                onClick={() => setActivePartner(m)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 12,
+                  padding: 10,
+                  borderRadius: 14,
+                  textAlign: 'left',
+                  background: activePartner?.id === m.id ? '#fff1f2' : 'transparent',
+                  border: activePartner?.id === m.id ? '1.5px solid #fecdd3' : '1px solid transparent'
+                }}
+              >
+                <img
+                  src={m.photos?.[0] || 'https://images.unsplash.com/photo-1511367461989-f85a21fda167?auto=format&fit=crop&w=200&q=80'}
+                  alt={m.screenName}
+                  style={{ width: 46, height: 46, borderRadius: '50%', objectFit: 'cover' }}
+                />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong style={{ fontSize: '0.92rem' }}>@{m.screenName}</strong>
+                    <span style={{ fontSize: '0.74rem', color: '#fb7185', fontWeight: 700 }}>
+                      {m.matchPotential?.overall}%
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      fontSize: '0.78rem',
+                      color: 'var(--text-muted)',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis'
+                    }}
+                  >
+                    {m.lastMessage?.text || m.lastMessage?.emoji?.label || m.location}
+                  </div>
+                </div>
+              </button>
+            ))
+          )}
+        </div>
+
+        {/* Thread */}
+        <div className="chat-thread">
+          {!activePartner ? (
+            <div style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-muted)' }}>
+              Select a match to start chatting.
+            </div>
+          ) : (
+            <>
+              <div
+                style={{
+                  padding: '14px 18px',
+                  borderBottom: '1px solid var(--border)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <img
+                    src={activePartner.photos?.[0]}
+                    alt={activePartner.screenName}
+                    style={{ width: 42, height: 42, borderRadius: '50%', objectFit: 'cover' }}
+                  />
+                  <div>
+                    <strong>
+                      @{activePartner.screenName}, {activePartner.age}
+                    </strong>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      {activePartner.location} • {activePartner.matchPotential?.overall || 85}% Match Potential
+                    </div>
+                  </div>
+                </div>
+                <span className="badge badge-rose">
+                  <Sparkles size={12} /> Mutual Match
+                </span>
+              </div>
+
+              <div className="chat-messages">
+                {messages.map((msg) => {
+                  const isMe = msg.from === user.id;
+                  return (
+                    <div key={msg.id} className={`msg-bubble ${isMe ? 'me' : 'them'}`}>
+                      {msg.emoji && (
+                        <div className={`paid-emoji-badge ${msg.emoji.effect ? `effect-${msg.emoji.effect}` : ''}`}>
+                          <span>{msg.emoji.symbol}</span>
+                          <div style={{ fontSize: '0.74rem', lineHeight: 1.2 }}>
+                            <div style={{ fontWeight: 700 }}>{msg.emoji.label}</div>
+                            {msg.emoji.paid && (
+                              <div style={{ fontSize: '0.66rem', color: isMe ? '#fef3c7' : '#b45309', fontWeight: 700 }}>
+                                ★ Paid Emoji • {msg.emoji.packName}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                      {msg.text && <div>{msg.text}</div>}
+                    </div>
+                  );
+                })}
+                <div ref={endRef} />
+              </div>
+
+              {/* Emoji Tray */}
+              {showEmojiTray && (
+                <div
+                  style={{
+                    borderTop: '1px solid var(--border)',
+                    padding: '12px 16px',
+                    background: 'var(--bg-subtle)',
+                    maxHeight: 205,
+                    overflowY: 'auto'
+                  }}
+                >
+                  <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-soft)', marginBottom: 6 }}>
+                    FREE EMOJIS
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+                    {(config?.freeEmojis || []).map((em) => (
+                      <button
+                        key={em.id}
+                        type="button"
+                        onClick={() => setSelectedEmoji(selectedEmoji?.id === em.id ? null : em)}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: 10,
+                          fontSize: '1.15rem',
+                          background: selectedEmoji?.id === em.id ? '#ffe4e6' : '#ffffff',
+                          border: selectedEmoji?.id === em.id ? '1.5px solid #e11d48' : '1px solid var(--border)'
+                        }}
+                        title={em.label}
+                      >
+                        {em.symbol}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#b45309', marginBottom: 6 }}>
+                    PAID EMOJI PACKS (CAD)
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {(config?.paidEmojiPacks || []).map((pack) => {
+                      const owned = ownedPacks.has(pack.id);
+                      return (
+                        <div
+                          key={pack.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 10,
+                            flexWrap: 'wrap',
+                            padding: '8px 12px',
+                            borderRadius: 12,
+                            background: '#ffffff',
+                            border: '1px solid var(--border)'
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '0.78rem', fontWeight: 700 }}>{pack.name}</span>
+                            {pack.emojis.map((em) => (
+                              <button
+                                key={em.id}
+                                type="button"
+                                disabled={!owned}
+                                onClick={() => setSelectedEmoji(selectedEmoji?.id === em.id ? null : { ...em, paid: true, packName: pack.name })}
+                                style={{
+                                  padding: '4px 8px',
+                                  borderRadius: 8,
+                                  fontSize: '1.05rem',
+                                  opacity: owned ? 1 : 0.45,
+                                  background: selectedEmoji?.id === em.id ? '#fef3c7' : 'var(--bg-subtle)',
+                                  border: selectedEmoji?.id === em.id ? '1.5px solid #d97706' : '1px solid transparent'
+                                }}
+                                title={owned ? em.label : `Unlock ${pack.name} ($${pack.priceCad.toFixed(2)} CAD)`}
+                              >
+                                {em.symbol}
+                              </button>
+                            ))}
+                          </div>
+                          {owned ? (
+                            <span className="badge badge-emerald">Unlocked</span>
+                          ) : (
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <button
+                                type="button"
+                                className="btn btn-gold btn-sm"
+                                onClick={() => quickBuyPack(pack, 'tokens')}
+                              >
+                                <Lock size={12} /> {pack.priceTokens} Tokens
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => quickBuyPack(pack, 'cad')}
+                              >
+                                ${pack.priceCad.toFixed(2)} CAD
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Input */}
+              <form
+                onSubmit={handleSend}
+                style={{
+                  padding: 12,
+                  borderTop: '1px solid var(--border)',
+                  display: 'flex',
+                  gap: 8,
+                  alignItems: 'center'
+                }}
+              >
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setShowEmojiTray((v) => !v)}
+                  title="Toggle Emoji & Paid Emoji Tray"
+                >
+                  <Smile size={16} />
+                </button>
+                {selectedEmoji && (
+                  <span className="badge badge-gold" style={{ cursor: 'pointer' }} onClick={() => setSelectedEmoji(null)}>
+                    {selectedEmoji.symbol} {selectedEmoji.label} ×
+                  </span>
+                )}
+                <input
+                  placeholder={`Message @${activePartner.screenName}...`}
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                />
+                <button type="submit" className="btn btn-primary btn-sm">
+                  <Send size={15} /> Send
+                </button>
+              </form>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

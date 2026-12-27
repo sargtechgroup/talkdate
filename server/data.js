@@ -1,0 +1,626 @@
+export const SUBSCRIPTION_PRICE_CAD = 15.0;
+export const SUBSCRIPTION_PRICE_TOKENS = 150;
+
+export const TOKEN_BUNDLES = [
+  {
+    id: 'tokens-50',
+    name: 'Starter Pouch',
+    tokens: 50,
+    priceCad: 5.0,
+    badge: 'Try Emojis',
+    description: 'Great for unlocking a Paid Emoji Pack right away.'
+  },
+  {
+    id: 'tokens-150',
+    name: 'Monthly Pass Bundle',
+    tokens: 150,
+    priceCad: 15.0,
+    badge: '1 Month Membership',
+    description: 'Exact tokens for 1 full month of DateFinder All-Access.'
+  },
+  {
+    id: 'tokens-350',
+    name: 'Romance Plus Bundle',
+    tokens: 350,
+    priceCad: 30.0,
+    badge: 'Save $5 CAD',
+    description: 'Covers 2 months of membership plus multiple Paid Emoji Packs.'
+  },
+  {
+    id: 'tokens-750',
+    name: 'VIP Vault Bundle',
+    tokens: 750,
+    priceCad: 60.0,
+    badge: 'Best Value • Save $15',
+    description: 'Maximum bonus tokens for membership, emojis, and live video FX.'
+  }
+];
+
+export const CANADIAN_CITIES = [
+  'Toronto, ON',
+  'Vancouver, BC',
+  'Montreal, QC',
+  'Calgary, AB',
+  'Ottawa, ON',
+  'Edmonton, AB',
+  'Winnipeg, MB',
+  'Halifax, NS',
+  'Victoria, BC',
+  'Quebec City, QC',
+  'Hamilton, ON',
+  'Kitchener, ON'
+];
+
+export const SEX_OPTIONS = ['Female', 'Male', 'Intersex', 'Prefer not to say'];
+
+export const GENDER_OPTIONS = [
+  'Woman',
+  'Man',
+  'Non-binary',
+  'Transgender Woman',
+  'Transgender Man',
+  'Genderqueer',
+  'Two-Spirit',
+  'Other'
+];
+
+export const HOBBIES = [
+  'Hiking & Trails',
+  'Cooking & Gastronomy',
+  'Live Music & Concerts',
+  'Photography',
+  'Travel & Road Trips',
+  'Coffee Culture',
+  'Board Games',
+  'Yoga & Mindfulness',
+  'Film & Cinema',
+  'Reading & Book Clubs',
+  'Cycling',
+  'Skiing & Snowboarding',
+  'Art Galleries & Museums',
+  'Craft Beer & Wine',
+  'Dancing',
+  'Fitness & Weightlifting',
+  'Kayaking & Canoeing',
+  'Gardening',
+  'Video Games',
+  'Volunteering',
+  'Podcasts & Storytelling',
+  'Interior Design',
+  'Stargazing & Astronomy',
+  'Sailing',
+  'Stand-up Comedy',
+  'Learning Languages',
+  'Baking',
+  'Dog Parks & Pets'
+];
+
+export const LIFESTYLE_OPTIONS = {
+  relationshipGoal: [
+    'Long-Term Relationship',
+    'Marriage & Family',
+    'Meaningful Dating',
+    'Casual & Open to More',
+    'Companionship & Travel Partner'
+  ],
+  loveLanguage: [
+    'Quality Time',
+    'Words of Affirmation',
+    'Physical Touch',
+    'Acts of Service',
+    'Thoughtful Gifts'
+  ],
+  communicationStyle: [
+    'Deep Late-Night Talks',
+    'Playful Banter & Humor',
+    'Daily Check-ins & Voice Notes',
+    'In-Person Over Texting',
+    'Thoughtful Long Messages'
+  ],
+  pets: ['Dog Lover', 'Cat Lover', 'Both Dogs & Cats', 'No Pets', 'Allergic'],
+  smoking: ['Non-Smoker', 'Social Smoker', 'Smoker'],
+  drinking: ['Never', 'Socially', 'Wine with Dinner', 'Regularly'],
+  kids: ['Want Someday', 'Have & Want More', 'Have & Done', 'Open to Either', 'Do Not Want'],
+  activityLevel: ['Very Active', 'Moderately Active', 'Relaxed & Cozy']
+};
+
+export const MATRIX_DIMENSIONS = [
+  {
+    key: 'socialEnergy',
+    label: 'Social Energy',
+    lowLabel: 'Quiet Nights In',
+    highLabel: 'Life of the Party'
+  },
+  {
+    key: 'spontaneity',
+    label: 'Spontaneity',
+    lowLabel: 'Detailed Planner',
+    highLabel: 'Last-Minute Flights'
+  },
+  {
+    key: 'ambition',
+    label: 'Career & Drive',
+    lowLabel: 'Work-Life Chill',
+    highLabel: 'Highly Driven'
+  },
+  {
+    key: 'outdoorsiness',
+    label: 'Outdoors vs City',
+    lowLabel: 'Urban Culture',
+    highLabel: 'Mountain & Forest'
+  },
+  {
+    key: 'romance',
+    label: 'Romantic Style',
+    lowLabel: 'Subtle & Grounded',
+    highLabel: 'Grand Gestures'
+  }
+];
+
+export const FREE_EMOJIS = [
+  { id: 'free-smile', symbol: '😊', label: 'Smile', animated: false },
+  { id: 'free-wave', symbol: '👋', label: 'Wave', animated: false },
+  { id: 'free-heart', symbol: '❤️', label: 'Heart', animated: false },
+  { id: 'free-laugh', symbol: '😂', label: 'Laugh', animated: false },
+  { id: 'free-sparkle', symbol: '✨', label: 'Sparkle', animated: false },
+  { id: 'free-coffee', symbol: '☕', label: 'Coffee', animated: false },
+  { id: 'free-fire', symbol: '🔥', label: 'Fire', animated: false },
+  { id: 'free-party', symbol: '🎉', label: 'Celebrate', animated: false }
+];
+
+export const PAID_EMOJI_PACKS = [
+  {
+    id: 'velvet-romance',
+    name: 'Velvet Romance Pack',
+    priceCad: 2.99,
+    priceTokens: 30,
+    badge: 'Most Popular',
+    description: 'Expressive animated romance reactions for chats and live video dates.',
+    accent: '#e11d48',
+    emojis: [
+      { id: 'vr-rose', symbol: '🌹✨', label: 'Velvet Rose', effect: 'pulse' },
+      { id: 'vr-heartbeat', symbol: '💓🔥', label: 'Heartbeat Spark', effect: 'beat' },
+      { id: 'vr-candle', symbol: '🕯️🍷', label: 'Candlelight Date', effect: 'glow' },
+      { id: 'vr-letter', symbol: '💌💋', label: 'Love Letter', effect: 'float' },
+      { id: 'vr-twinflame', symbol: '❤️‍🔥✨', label: 'Twin Flame', effect: 'burst' },
+      { id: 'vr-moon', symbol: '🌙💑', label: 'Moonlight Walk', effect: 'glow' }
+    ]
+  },
+  {
+    id: 'luxury-vip',
+    name: 'Gold & Diamonds VIP',
+    priceCad: 4.99,
+    priceTokens: 50,
+    badge: 'VIP Standout',
+    description: 'Stand out in any inbox with gilded luxury badges that boost reply rates.',
+    accent: '#d97706',
+    emojis: [
+      { id: 'lv-diamond', symbol: '💎✨', label: 'Pure Diamond', effect: 'shimmer' },
+      { id: 'lv-champagne', symbol: '🥂🌟', label: 'Champagne Toast', effect: 'burst' },
+      { id: 'lv-crown', symbol: '👑💛', label: 'Royal Match', effect: 'float' },
+      { id: 'lv-star', symbol: '🌠💫', label: 'Shooting Star', effect: 'shimmer' },
+      { id: 'lv-ticket', symbol: '🎟️✨', label: 'VIP Date Pass', effect: 'pulse' },
+      { id: 'lv-bouquet', symbol: '💐💎', label: 'Grand Bouquet', effect: 'glow' }
+    ]
+  },
+  {
+    id: 'flirty-chemistry',
+    name: 'Flirty Chemistry Pack',
+    priceCad: 3.99,
+    priceTokens: 40,
+    badge: 'Fan Favorite',
+    description: 'Playful, magnetic reactions to break the ice and build instant chemistry.',
+    accent: '#9333ea',
+    emojis: [
+      { id: 'fc-wink', symbol: '😉⚡', label: 'Electric Wink', effect: 'pulse' },
+      { id: 'fc-butterfly', symbol: '🦋💜', label: 'Butterflies', effect: 'float' },
+      { id: 'fc-cupid', symbol: '💘🎯', label: 'Direct Hit', effect: 'burst' },
+      { id: 'fc-blush', symbol: '🥰🌸', label: 'Smitten', effect: 'beat' },
+      { id: 'fc-midnight', symbol: '🌃🍸', label: 'Midnight Drinks', effect: 'glow' },
+      { id: 'fc-magnet', symbol: '🧲❤️', label: 'Magnetic Pull', effect: 'shimmer' }
+    ]
+  },
+  {
+    id: 'video-date-fx',
+    name: 'Video Date Live FX',
+    priceCad: 5.99,
+    priceTokens: 60,
+    badge: 'Live Video FX',
+    description: 'Full-screen floating reactions designed specifically for Video Dating Events.',
+    accent: '#0ea5e9',
+    emojis: [
+      { id: 'vf-explosion', symbol: '💖🎆', label: 'Heart Fireworks', effect: 'burst' },
+      { id: 'vf-spotlight', symbol: '🔦🌟', label: 'You Shine', effect: 'shimmer' },
+      { id: 'vf-cheers', symbol: '🍷🎉', label: 'Virtual Cheers', effect: 'float' },
+      { id: 'vf-encore', symbol: '👏✨', label: 'Encore Date', effect: 'pulse' },
+      { id: 'vf-spark', symbol: '⚡💞', label: 'Instant Spark', effect: 'beat' },
+      { id: 'vf-confetti', symbol: '🎊💘', label: 'Match Confetti', effect: 'burst' }
+    ]
+  }
+];
+
+export const INITIAL_VIDEO_EVENTS = [
+  {
+    id: 'evt-canada-speed',
+    title: 'Canada-Wide Friday Video Speed Dating',
+    subtitle: '5-minute face-to-face video rounds matched by your Compatibility Matrix',
+    status: 'LIVE NOW',
+    dateLabel: 'Live Tonight • Drop In Anytime',
+    host: 'DateFinder Concierge',
+    locationScope: 'All Canada',
+    ageRange: '22 – 45',
+    roundSeconds: 300,
+    attendeeSeed: 42,
+    tags: ['Matrix Matched', '5-Min Rounds', 'Face-to-Face'],
+    accent: '#e11d48'
+  },
+  {
+    id: 'evt-toronto-mixer',
+    title: 'Toronto & GTA Wine & Conversation Mixer',
+    subtitle: 'Pour a glass, turn on your camera, and meet locals who love deep conversation',
+    status: 'LIVE NOW',
+    dateLabel: 'Live Now • Open Lobby',
+    host: 'Clara & Marcus (Hosts)',
+    locationScope: 'Toronto & Ontario',
+    ageRange: '24 – 40',
+    roundSeconds: 360,
+    attendeeSeed: 28,
+    tags: ['Toronto', 'Deep Talks', 'Local'],
+    accent: '#9333ea'
+  },
+  {
+    id: 'evt-west-coast-coffee',
+    title: 'West Coast Coffee & Outdoors Video Lounge',
+    subtitle: 'Meet hikers, creatives, and coffee lovers from Vancouver, Victoria & Calgary',
+    status: 'LIVE NOW',
+    dateLabel: 'Live Now • Casual Drop-In',
+    host: 'DateFinder West',
+    locationScope: 'BC & Alberta',
+    ageRange: '23 – 42',
+    roundSeconds: 300,
+    attendeeSeed: 19,
+    tags: ['Outdoors', 'Coffee Culture', 'West Coast'],
+    accent: '#0ea5e9'
+  },
+  {
+    id: 'evt-open-lounge',
+    title: '24/7 Open Face-to-Face Video Dating Room',
+    subtitle: 'Instant live WebRTC video matching — test with a friend in another tab or meet someone new',
+    status: 'ALWAYS OPEN',
+    dateLabel: 'Always Open • Instant Pair',
+    host: 'DateFinder Live',
+    locationScope: 'Global / Canada',
+    ageRange: '18 – 65',
+    roundSeconds: 420,
+    attendeeSeed: 35,
+    tags: ['Instant Video', '24/7', 'All Matches'],
+    accent: '#d97706'
+  }
+];
+
+function makeLongBio(intro, middle, closing) {
+  const reflection =
+    'A few more things you should know if we end up matching: I truly believe that small everyday gestures build the strongest foundations in love. Making coffee for each other on busy weekday mornings, checking in after a big presentation, planning thoughtful weekend getaways, and staying curious about how the other person is growing over the years mean far more to me than anything superficial. I love learning about someone else’s favorite books, family traditions, musical taste, and travel bucket list, and I bring genuine warmth, honesty, and reliability to every connection I invest in. Whether we start by comparing our hobbies in the Compatibility Matrix, swapping a few fun reactions in chat, or jumping straight into a five-minute face-to-face round at a live Video Dating Event, I am excited to meet someone who is ready for real conversation, real laughter, and a partnership that feels like home. Outside of dating, I care deeply about staying grounded, nurturing close friendships, exploring new neighborhoods, and keeping a sense of wonder about the future. If any part of my story resonates with yours, I would genuinely love to hear what lights you up right now, what kind of life you are hoping to build over the next few years, and what your favorite way to spend a free Sunday looks like. Do not hesitate to reach out and say hello—I promise to bring my full attention, kindness, and curiosity from the very first message.';
+  return `${intro}\n\n${middle}\n\n${closing}\n\n${reflection}`;
+}
+
+export const SEED_USERS = [
+  {
+    id: 'user-maya',
+    screenName: 'MayaArchTO',
+    fullName: 'Maya Chen',
+    email: 'maya@datefinder.ca',
+    tokenBalance: 220,
+    age: 29,
+    location: 'Toronto, ON',
+    sex: 'Female',
+    gender: 'Woman',
+    interestedInGenders: ['Man', 'Non-binary', 'Woman'],
+    agePrefMin: 25,
+    agePrefMax: 38,
+    photos: [
+      'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=800&q=80',
+      'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=800&q=80',
+      'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=800&q=80'
+    ],
+    bio: makeLongBio(
+      'I am an architectural designer living in downtown Toronto who believes that the best conversations happen either over a slow Saturday morning pour-over coffee or halfway up a misty autumn trail in Algonquin Park. Over the past five years I have built a life that balances creative studio work with genuine human connection, and I joined DateFinder because I genuinely love reading thoughtful stories rather than swiping past three-word bios. Growing up between Vancouver and Toronto taught me to appreciate both the quiet rhythm of ocean rain and the electric curiosity of a bustling city neighborhood. When I am not sketching residential timber concepts or visiting a construction site in steel-toed boots, you can usually find me testing a new sourdough focaccia recipe, browsing independent bookstores along Queen Street West, or planning my next long weekend road trip up to Prince Edward County with a camera slung over my shoulder.',
+      'What matters most to me in a partner is emotional warmth, intellectual curiosity, and a shared willingness to build something real rather than rushing through surface-level small talk. I love someone who has passions of their own—whether that is restoring vintage bicycles, perfecting a Thai curry, playing jazz piano, or training for a half marathon—and who lights up when they talk about the things they care about. In relationships, I show love through quality time, thoughtful little surprises, and being the person who remembers how you take your coffee after a brutal work week. I value honest communication, gentle humor, and the ability to laugh together when travel plans go sideways, like the time my ferry to Newfoundland was delayed by six hours and we ended up having the best improvised picnic in a coastal diner. Friends describe me as grounded, observant, fiercely loyal, and quietly adventurous.',
+      'My ideal first date is never a stiff interview across a loud table; I would much rather meet for a live Video Dating Event first to feel the natural energy, then follow up with an evening walk through the Distillery District, a gallery opening, or cooking dinner together while debating our favorite films. Looking ahead over the next few years, I want to keep traveling internationally—Japan, Portugal, and Patagonia are at the top of my list—while also creating a warm, sunlit home filled with plants, vinyl records, good wine, and eventually a slightly goofy golden retriever. I am here looking for a long-term relationship with someone kind, self-aware, and ready to invest real time in getting to know each other. If you appreciate long Sunday breakfasts, spontaneous road trips, meaningful late-night conversations, and building a true partnership where both people feel supported and inspired, send me a message or say hello in tonight’s Toronto video mixer—I promise I actually read every word.'
+    ),
+    hobbies: [
+      'Hiking & Trails',
+      'Cooking & Gastronomy',
+      'Photography',
+      'Coffee Culture',
+      'Art Galleries & Museums',
+      'Travel & Road Trips',
+      'Film & Cinema',
+      'Interior Design'
+    ],
+    lifestyle: {
+      relationshipGoal: 'Long-Term Relationship',
+      loveLanguage: 'Quality Time',
+      communicationStyle: 'Deep Late-Night Talks',
+      pets: 'Dog Lover',
+      smoking: 'Non-Smoker',
+      drinking: 'Wine with Dinner',
+      kids: 'Want Someday',
+      activityLevel: 'Moderately Active'
+    },
+    matrix: {
+      socialEnergy: 6,
+      spontaneity: 7,
+      ambition: 8,
+      outdoorsiness: 7,
+      romance: 8
+    },
+    subscription: { active: true, plan: 'Monthly CAD', priceCad: 15.0 },
+    ownedEmojiPacks: ['velvet-romance', 'video-date-fx']
+  },
+  {
+    id: 'user-liam',
+    screenName: 'LiamJazzMTL',
+    fullName: 'Liam Tremblay',
+    email: 'liam@datefinder.ca',
+    tokenBalance: 180,
+    age: 32,
+    location: 'Montreal, QC',
+    sex: 'Male',
+    gender: 'Man',
+    interestedInGenders: ['Woman', 'Non-binary'],
+    agePrefMin: 25,
+    agePrefMax: 37,
+    photos: [
+      'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=800&q=80',
+      'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=800&q=80',
+      'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=800&q=80'
+    ],
+    bio: makeLongBio(
+      'Bonjour and hello from Mile End in Montreal! I am a bilingual software architect and weekend jazz guitarist who strongly believes that modern dating deserves more depth, sincerity, and real face-to-face chemistry. Growing up in Quebec City before moving to Montreal for university gave me a deep love for four-season living—whether that means backcountry skiing in Charlevoix in January, cycling along the Lachine Canal in July, or ducking into a tiny candlelit bistro when the first October frost hits. By day I lead a small engineering team building climate-tech software that helps municipalities reduce grid waste; by evening I am usually experimenting with homemade pasta, rehearsing with my acoustic trio, or hosting lively dinner parties where everyone ends up staying two hours past midnight.',
+      'I appreciate the 500-word requirement here because you can tell so much about someone from how they think and express themselves. For me, a great partnership feels like having a best friend you are deeply attracted to—someone who challenges your perspective kindly, shares your curiosity about the world, and knows how to turn an ordinary Tuesday grocery run into something genuinely fun. I am emotionally open, communicative, and big on consistency: if I say I am going to plan Friday night, I will actually pick the neighborhood, reserve the corner table, and find a great live music spot afterward. I love playful banter and dry humor, and I am equally comfortable spending a weekend off-grid in a cedar cabin or dressing up for a symphony performance and late-night espresso.',
+      'Travel is a huge thread in my life; over the last few years I have hiked the Dolomites, taken a train across Scotland, and spent a month working remotely from Lisbon. Next up, I would love to explore Banff in the autumn or take a culinary road trip through Nova Scotia with the right partner. I am looking for a meaningful, long-term relationship with someone who values kindness, independence, laughter, and shared growth. I love dogs (I grew up with two Bernese Mountain Dogs and definitely want a pup again soon), I take good care of my health through cycling and climbing, and I am always eager to learn about someone else’s craft or passions. If you enjoy live music, honest conversation, good food, and meeting face-to-face on video before our first coffee or glass of wine, let’s connect and see what our compatibility matrix sparks.'
+    ),
+    hobbies: [
+      'Live Music & Concerts',
+      'Cooking & Gastronomy',
+      'Skiing & Snowboarding',
+      'Cycling',
+      'Travel & Road Trips',
+      'Coffee Culture',
+      'Craft Beer & Wine',
+      'Learning Languages'
+    ],
+    lifestyle: {
+      relationshipGoal: 'Long-Term Relationship',
+      loveLanguage: 'Quality Time',
+      communicationStyle: 'Playful Banter & Humor',
+      pets: 'Dog Lover',
+      smoking: 'Non-Smoker',
+      drinking: 'Wine with Dinner',
+      kids: 'Want Someday',
+      activityLevel: 'Very Active'
+    },
+    matrix: {
+      socialEnergy: 7,
+      spontaneity: 7,
+      ambition: 8,
+      outdoorsiness: 8,
+      romance: 8
+    },
+    subscription: { active: true, plan: 'Monthly CAD', priceCad: 15.0 },
+    ownedEmojiPacks: ['luxury-vip', 'flirty-chemistry']
+  },
+  {
+    id: 'user-priya',
+    screenName: 'PriyaWestCoast',
+    fullName: 'Priya Nair',
+    email: 'priya@datefinder.ca',
+    tokenBalance: 120,
+    age: 27,
+    location: 'Vancouver, BC',
+    sex: 'Female',
+    gender: 'Woman',
+    interestedInGenders: ['Man'],
+    agePrefMin: 26,
+    agePrefMax: 36,
+    photos: [
+      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=800&q=80',
+      'https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?auto=format&fit=crop&w=800&q=80',
+      'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=800&q=80'
+    ],
+    bio: makeLongBio(
+      'Living in Vancouver means I always keep a rain jacket in my backpack, a pair of hiking boots by the door, and a mental list of the best ramen and matcha spots in Kitsilano and Mount Pleasant. I am a pediatric physiotherapist who loves helping kids regain confidence and mobility, and that work has made me deeply patient, optimistic, and attentive to the small victories in everyday life. Outside the clinic, I am happiest near water or mountains—whether I am kayaking out of Deep Cove at sunrise, practicing vinyasa yoga in a sunlit studio, or curled up on a rainy Sunday afternoon with a gripping literary novel and a pot of cardamom chai.',
+      'I joined DateFinder because I want to meet people who are intentional about love and enjoy real conversation. Texting endlessly for three weeks without ever hearing someone’s laugh has never been my style, which is why the Video Dating Events here immediately caught my eye. In a relationship, I value loyalty, warmth, emotional maturity, and a shared sense of adventure. I am close with my family and friends, and I love hosting cozy potluck nights, board game marathons, and summer beach bonfires. I am also someone who respects quiet recharge time—you do not have to fill every silence when you are truly comfortable with the right person. Communication matters enormously to me; I prefer talking things through with empathy and curiosity rather than letting misunderstandings linger.',
+      'When I picture a great life with a partner, it is full of little rituals: Saturday morning farmers markets, trying out a new recipe from scratch while music plays in the kitchen, planning camping trips to Vancouver Island, and cheering each other on through career milestones and creative projects. I am a big believer in lifelong learning—last year I took up ceramic pottery and made a dozen wonderfully lopsided mugs that my friends politely pretend are artisan pieces. I am looking for a genuine long-term relationship leading toward marriage and a warm home together. If you are kind-hearted, love the outdoors as much as a cozy movie night, and are excited to meet someone who brings enthusiasm, depth, and laughter to the table, I would love to see our match score and chat.'
+    ),
+    hobbies: [
+      'Hiking & Trails',
+      'Kayaking & Canoeing',
+      'Yoga & Mindfulness',
+      'Reading & Book Clubs',
+      'Cooking & Gastronomy',
+      'Board Games',
+      'Coffee Culture',
+      'Volunteering'
+    ],
+    lifestyle: {
+      relationshipGoal: 'Marriage & Family',
+      loveLanguage: 'Acts of Service',
+      communicationStyle: 'Daily Check-ins & Voice Notes',
+      pets: 'Both Dogs & Cats',
+      smoking: 'Non-Smoker',
+      drinking: 'Socially',
+      kids: 'Want Someday',
+      activityLevel: 'Very Active'
+    },
+    matrix: {
+      socialEnergy: 6,
+      spontaneity: 6,
+      ambition: 7,
+      outdoorsiness: 9,
+      romance: 8
+    },
+    subscription: { active: true, plan: 'Monthly CAD', priceCad: 15.0 },
+    ownedEmojiPacks: ['velvet-romance']
+  },
+  {
+    id: 'user-jordan',
+    screenName: 'JordanFilmTO',
+    fullName: 'Jordan Brooks',
+    email: 'jordan@datefinder.ca',
+    tokenBalance: 90,
+    age: 30,
+    location: 'Toronto, ON',
+    sex: 'Prefer not to say',
+    gender: 'Non-binary',
+    interestedInGenders: ['Woman', 'Man', 'Non-binary', 'Genderqueer'],
+    agePrefMin: 24,
+    agePrefMax: 38,
+    photos: [
+      'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=800&q=80',
+      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=800&q=80',
+      'https://images.unsplash.com/photo-1517365830460-955ce3ccd263?auto=format&fit=crop&w=800&q=80'
+    ],
+    bio: makeLongBio(
+      'Hey there! I am Jordan, a documentary film editor and analog photography nerd based in Toronto’s west end. My days revolve around rhythm, storytelling, and finding the human heartbeat hidden inside hours of raw footage. That same curiosity spills into how I date and connect with people—I want to know what shaped your worldview, what album you could listen to on repeat during a cross-country drive, and what makes you lose track of time. Having a space that encourages a full 500-word introduction feels like a breath of fresh air compared to apps that reduce everyone to a split-second snap judgment.',
+      'Outside of editing suites and darkrooms, I spend a lot of time exploring Toronto’s incredible food scene, riding my gravel bike along the Leslie Street Spit, and hunting for obscure cinema screenings at the TIFF Bell Lightbox. I also love stand-up comedy, indie live shows, and late-night diner pancakes after a concert. I am a big communicator who loves both sharp, witty banter and sincere, vulnerable conversations about life, art, and where we are heading. In a partner, I look for authenticity, emotional intelligence, creativity, and an open mind. I am fiercely supportive of the people I love and I adore celebrating my partner’s wins, big or small.',
+      'My friends joke that I am equal parts cozy homebody and spontaneous adventurer: on Friday night I might be baking cardamom buns and playing Catan with my cat asleep on my lap, and on Saturday morning I might decide to drive up to Tobermory to watch the stars over Georgian Bay. I am looking for meaningful dating that can naturally grow into a deeply committed, joyful long-term partnership. Gender is much less important to me than character, chemistry, and shared values. If you love cinema, creative energy, genuine kindness, and jumping into a live video date to skip the awkward endless texting phase, drop a favorite emoji or say hi—I would love to get to know you.'
+    ),
+    hobbies: [
+      'Film & Cinema',
+      'Photography',
+      'Live Music & Concerts',
+      'Stand-up Comedy',
+      'Cycling',
+      'Board Games',
+      'Stargazing & Astronomy',
+      'Baking'
+    ],
+    lifestyle: {
+      relationshipGoal: 'Meaningful Dating',
+      loveLanguage: 'Words of Affirmation',
+      communicationStyle: 'Deep Late-Night Talks',
+      pets: 'Cat Lover',
+      smoking: 'Non-Smoker',
+      drinking: 'Socially',
+      kids: 'Open to Either',
+      activityLevel: 'Moderately Active'
+    },
+    matrix: {
+      socialEnergy: 7,
+      spontaneity: 8,
+      ambition: 7,
+      outdoorsiness: 6,
+      romance: 7
+    },
+    subscription: { active: true, plan: 'Monthly CAD', priceCad: 15.0 },
+    ownedEmojiPacks: ['flirty-chemistry', 'video-date-fx']
+  },
+  {
+    id: 'user-marcus',
+    screenName: 'MarcusRockies',
+    fullName: 'Marcus Reid',
+    email: 'marcus@datefinder.ca',
+    tokenBalance: 150,
+    age: 34,
+    location: 'Calgary, AB',
+    sex: 'Male',
+    gender: 'Man',
+    interestedInGenders: ['Woman'],
+    agePrefMin: 26,
+    agePrefMax: 39,
+    photos: [
+      'https://images.unsplash.com/photo-1504257432389-52343af06ae3?auto=format&fit=crop&w=800&q=80',
+      'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?auto=format&fit=crop&w=800&q=80',
+      'https://images.unsplash.com/photo-1531427186611-ecfd6d936c79?auto=format&fit=crop&w=800&q=80'
+    ],
+    bio: makeLongBio(
+      'Raised in Alberta with the Rocky Mountains practically in my backyard, I am a structural engineer, avid skier, and enthusiastic amateur chef who loves a life full of movement, good company, and big skies. Living in Calgary gives me the best of both worlds: an energetic city with great coffee roasters and craft breweries, plus Canmore and Banff less than an hour away whenever I want to clear my head on a ridge hike or spend a winter Saturday chasing fresh powder. I built a rewarding career designing bridges and sustainable public spaces, and now I am ready to invest that same care and dedication into finding my person.',
+      'I am a straightforward, warm, and dependable guy who believes trust is built in the small moments—showing up on time, listening without checking your phone, and remembering the details that matter to the person sitting across from you. I love an active lifestyle (weightlifting, trail running, skiing, and summer paddling), but I am just as happy spending a snowy Sunday slow-roasting short ribs, listening to classic soul vinyls, and planning our next summer road trip. My golden lab, Jasper, is my loyal co-pilot on almost every trail, so bonus points if you love dogs and do not mind a very enthusiastic greeting at the front door.',
+      'What I am hoping to find on DateFinder is a grounded, kind, and curious partner who wants to build a genuine long-term life together—full of laughter, mutual respect, shared adventures, and eventually a family. I love the idea of matching through a real compatibility matrix and meeting face-to-face on a Video Dating Event right away, because you can learn more in five minutes of real eye contact and laughter than in two weeks of polite text messages. Whether you are right here in Calgary or open to a great connection across Western Canada, if you appreciate honesty, outdoor adventures, hearty home-cooked meals, and someone who will always have your back, I would love to connect.'
+    ),
+    hobbies: [
+      'Hiking & Trails',
+      'Skiing & Snowboarding',
+      'Fitness & Weightlifting',
+      'Cooking & Gastronomy',
+      'Dog Parks & Pets',
+      'Craft Beer & Wine',
+      'Travel & Road Trips',
+      'Kayaking & Canoeing'
+    ],
+    lifestyle: {
+      relationshipGoal: 'Marriage & Family',
+      loveLanguage: 'Physical Touch',
+      communicationStyle: 'In-Person Over Texting',
+      pets: 'Dog Lover',
+      smoking: 'Non-Smoker',
+      drinking: 'Socially',
+      kids: 'Want Someday',
+      activityLevel: 'Very Active'
+    },
+    matrix: {
+      socialEnergy: 6,
+      spontaneity: 6,
+      ambition: 8,
+      outdoorsiness: 10,
+      romance: 7
+    },
+    subscription: { active: true, plan: 'Monthly CAD', priceCad: 15.0 },
+    ownedEmojiPacks: ['luxury-vip']
+  },
+  {
+    id: 'user-elena',
+    screenName: 'ElenaCanalOTT',
+    fullName: 'Elena Kowalski',
+    email: 'elena@datefinder.ca',
+    tokenBalance: 110,
+    age: 31,
+    location: 'Ottawa, ON',
+    sex: 'Female',
+    gender: 'Woman',
+    interestedInGenders: ['Man', 'Woman'],
+    agePrefMin: 27,
+    agePrefMax: 40,
+    photos: [
+      'https://images.unsplash.com/photo-1488426862026-3ee34a7d66df?auto=format&fit=crop&w=800&q=80',
+      'https://images.unsplash.com/photo-1519699047748-de8e457a634e?auto=format&fit=crop&w=800&q=80',
+      'https://images.unsplash.com/photo-1508214751196-bcfd4ca60f91?auto=format&fit=crop&w=800&q=80'
+    ],
+    bio: makeLongBio(
+      'Hello! I am Elena, an environmental policy researcher in Ottawa with a passion for art museums, winter skating on the Rideau Canal, and long conversations over good tea or red wine. My work focuses on freshwater conservation across Canada, which means I spend my weeks collaborating with scientists and community leaders, and my weekends recharging in Gatineau Park or tending to my balcony herb and tomato garden. I am originally from Halifax and still carry that East Coast hospitality with me everywhere—if you come over to my apartment, you will immediately be offered something freshly baked and a warm seat by the window.',
+      'I love that DateFinder asks everyone to write at least 500 words before joining. To me, that immediately filters for people who are thoughtful, articulate, and genuinely excited to meet someone real. I am deeply curious about history, podcasts, travel, and how different cultures approach food and community. Over the past few years I have learned salsa dancing, joined a neighborhood book club, and taken up landscape watercolor painting—none of which I am a professional at, all of which bring me immense joy. In a relationship, I value emotional safety, intellectual spark, kindness to strangers, and a healthy sense of humor about life’s imperfections.',
+      'My ideal partner is someone who enjoys both lively nights out—concerts, comedy shows, trying the newest Ethiopian or Lebanese spot in town—and peaceful weekends away from screens. I communicate openly, love thoughtful gestures, and believe the strongest relationships are built by two people who genuinely admire each other’s character. Whether we start by comparing our hobbies in the compatibility matrix or meeting face-to-face at a Friday Video Dating Event, I am excited to meet someone ready for a sincere, affectionate, and lasting partnership.'
+    ),
+    hobbies: [
+      'Art Galleries & Museums',
+      'Reading & Book Clubs',
+      'Gardening',
+      'Dancing',
+      'Podcasts & Storytelling',
+      'Baking',
+      'Hiking & Trails',
+      'Volunteering'
+    ],
+    lifestyle: {
+      relationshipGoal: 'Long-Term Relationship',
+      loveLanguage: 'Words of Affirmation',
+      communicationStyle: 'Thoughtful Long Messages',
+      pets: 'Both Dogs & Cats',
+      smoking: 'Non-Smoker',
+      drinking: 'Wine with Dinner',
+      kids: 'Open to Either',
+      activityLevel: 'Moderately Active'
+    },
+    matrix: {
+      socialEnergy: 5,
+      spontaneity: 5,
+      ambition: 8,
+      outdoorsiness: 7,
+      romance: 9
+    },
+    subscription: { active: true, plan: 'Monthly CAD', priceCad: 15.0 },
+    ownedEmojiPacks: ['velvet-romance', 'flirty-chemistry']
+  }
+];

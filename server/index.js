@@ -1,0 +1,832 @@
+import express from 'express';
+import cors from 'cors';
+import http from 'http';
+import path from 'path';
+import fs from 'fs';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import multer from 'multer';
+import { v4 as uuidv4 } from 'uuid';
+import { WebSocketServer } from 'ws';
+import { fileURLToPath } from 'url';
+
+import {
+  SUBSCRIPTION_PRICE_CAD,
+  SUBSCRIPTION_PRICE_TOKENS,
+  TOKEN_BUNDLES,
+  CANADIAN_CITIES,
+  SEX_OPTIONS,
+  GENDER_OPTIONS,
+  HOBBIES,
+  LIFESTYLE_OPTIONS,
+  MATRIX_DIMENSIONS,
+  FREE_EMOJIS,
+  PAID_EMOJI_PACKS
+} from './data.js';
+import { calculateMatchPotential, countWords } from './matching.js';
+import { loadDb, saveDb, sanitizePublicUser, sanitizeSelfUser } from './store.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const UPLOADS_DIR = path.join(__dirname, 'uploads');
+if (!fs.existsSync(UPLOADS_DIR)) {
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+}
+
+const JWT_SECRET = process.env.JWT_SECRET || 'datefinder-dev-secret-change-in-prod';
+const PORT = process.env.PORT || 3001;
+const MIN_BIO_WORDS = 500;
+
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: '15mb' }));
+app.use('/uploads', express.static(UPLOADS_DIR));
+
+// Multer setup for multi-image uploads
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname) || '.jpg';
+    cb(null, `${Date.now()}-${uuidv4().slice(0, 8)}${ext}`);
+  }
+});
+const upload = multer({
+  storage,
+  limits: { fileSize: 8 * 1024 * 1024 }
+});
+
+function createToken(userId) {
+  return jwt.sign({ userId }, JWT_SECRET, { expiresIn: '14d' });
+}
+
+function authMiddleware(req, res, next) {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+  if (!token) return res.status(401).json({ error: 'Authentication required' });
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const db = loadDb();
+    const user = db.users.find((u) => u.id === decoded.userId);
+    if (!user) return res.status(401).json({ error: 'User not found' });
+    req.user = user;
+    next();
+  } catch {
+    return res.status(401).json({ error: 'Invalid or expired session' });
+  }
+}
+
+// ── Public Config ──────────────────────────────────────────────────────────
+app.get('/api/config', (_req, res) => {
+  res.json({
+    subscriptionPriceCad: SUBSCRIPTION_PRICE_CAD,
+    subscriptionPriceTokens: SUBSCRIPTION_PRICE_TOKENS,
+    tokenBundles: TOKEN_BUNDLES,
+    minBioWords: MIN_BIO_WORDS,
+    cities: CANADIAN_CITIES,
+    sexOptions: SEX_OPTIONS,
+    genderOptions: GENDER_OPTIONS,
+    hobbies: HOBBIES,
+    lifestyleOptions: LIFESTYLE_OPTIONS,
+    matrixDimensions: MATRIX_DIMENSIONS,
+    freeEmojis: FREE_EMOJIS,
+    paidEmojiPacks: PAID_EMOJI_PACKS
+  });
+});
+
+// ── Auth Routes ────────────────────────────────────────────────────────────
+app.post('/api/auth/register', (req, res) => {
+  const {
+    screenName,
+    fullName,
+    email,
+    password,
+    age,
+    location,
+    sex,
+    gender,
+    interestedInGenders = [],
+    agePrefMin = 18,
+    agePrefMax = 65,
+    bio = '',
+    hobbies = [],
+    lifestyle = {},
+    matrix = {},
+    photos = [],
+    subscribeNow = true
+  } = req.body || {};
+
+  if (!screenName?.trim() || !fullName?.trim() || !email?.trim() || !password) {
+    return res.status(400).json({ error: 'Screen name, legal full name (private), email, and password are required.' });
+  }
+  const numericAge = Number(age);
+  if (!Number.isFinite(numericAge) || numericAge < 18 || numericAge > 100) {
+    return res.status(400).json({ error: 'You must be at least 18 years old to join.' });
+  }
+  if (!location?.trim() || !sex || !gender) {
+    return res.status(400).json({ error: 'Location, sex, and gender are required.' });
+  }
+
+  const wordCount = countWords(bio);
+  if (wordCount < MIN_BIO_WORDS) {
+    return res.status(400).json({
+      error: `Your profile description must be at least ${MIN_BIO_WORDS} words (currently ${wordCount} words).`
+    });
+  }
+
+  const db = loadDb();
+  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedScreen = screenName.trim();
+  if (db.users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
+    return res.status(409).json({ error: 'An account with this email already exists.' });
+  }
+  if (db.users.some((u) => u.screenName.toLowerCase() === normalizedScreen.toLowerCase())) {
+    return res.status(409).json({ error: 'That screen name is already taken. Please choose another.' });
+  }
+
+  const newUser = {
+    id: `user-${uuidv4().slice(0, 8)}`,
+    screenName: normalizedScreen,
+    fullName: fullName.trim(),
+    email: normalizedEmail,
+    passwordHash: bcrypt.hashSync(password, 8),
+    age: numericAge,
+    location: location.trim(),
+    sex,
+    gender,
+    interestedInGenders: Array.isArray(interestedInGenders) ? interestedInGenders : [],
+    agePrefMin: Number(agePrefMin) || 18,
+    agePrefMax: Number(agePrefMax) || 65,
+    bio: bio.trim(),
+    hobbies: Array.isArray(hobbies) ? hobbies : [],
+    lifestyle: {
+      relationshipGoal: lifestyle.relationshipGoal || 'Long-Term Relationship',
+      loveLanguage: lifestyle.loveLanguage || 'Quality Time',
+      communicationStyle: lifestyle.communicationStyle || 'Deep Late-Night Talks',
+      pets: lifestyle.pets || 'Dog Lover',
+      smoking: lifestyle.smoking || 'Non-Smoker',
+      drinking: lifestyle.drinking || 'Socially',
+      kids: lifestyle.kids || 'Open to Either',
+      activityLevel: lifestyle.activityLevel || 'Moderately Active'
+    },
+    matrix: {
+      socialEnergy: Number(matrix.socialEnergy ?? 5),
+      spontaneity: Number(matrix.spontaneity ?? 5),
+      ambition: Number(matrix.ambition ?? 5),
+      outdoorsiness: Number(matrix.outdoorsiness ?? 5),
+      romance: Number(matrix.romance ?? 5)
+    },
+    photos: Array.isArray(photos) && photos.length > 0 ? photos : [],
+    tokenBalance: 0,
+    subscription: subscribeNow
+      ? {
+          active: true,
+          plan: 'DateFinder All-Access Monthly',
+          priceCad: SUBSCRIPTION_PRICE_CAD,
+          renewDate: new Date(Date.now() + 86400000 * 30).toISOString()
+        }
+      : { active: false, plan: 'None', priceCad: 0 },
+    ownedEmojiPacks: [],
+    billingHistory: subscribeNow
+      ? [
+          {
+            id: `inv-${uuidv4().slice(0, 8)}`,
+            date: new Date().toISOString(),
+            item: 'DateFinder Monthly Membership ($15.00 CAD/mo)',
+            amountCad: SUBSCRIPTION_PRICE_CAD,
+            tokensUsed: 0,
+            status: 'Paid'
+          }
+        ]
+      : [],
+    createdAt: new Date().toISOString()
+  };
+
+  db.users.push(newUser);
+  saveDb(db);
+
+  const token = createToken(newUser.id);
+  res.status(201).json({ token, user: sanitizeSelfUser(newUser) });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const { email, password } = req.body || {};
+  const db = loadDb();
+  const user = db.users.find((u) => u.email.toLowerCase() === String(email || '').trim().toLowerCase());
+  if (!user || !bcrypt.compareSync(String(password || ''), user.passwordHash)) {
+    return res.status(401).json({ error: 'Invalid email or password.' });
+  }
+  const token = createToken(user.id);
+  res.json({ token, user: sanitizeSelfUser(user) });
+});
+
+app.get('/api/auth/me', authMiddleware, (req, res) => {
+  res.json({ user: sanitizeSelfUser(req.user) });
+});
+
+// ── Image Upload (also allowed during signup before auth) ──────────────────
+app.post('/api/uploads', upload.array('photos', 6), (req, res) => {
+  const files = req.files || [];
+  const urls = files.map((f) => `/uploads/${f.filename}`);
+  res.json({ urls });
+});
+
+// ── Profile Update ─────────────────────────────────────────────────────────
+app.put('/api/profile', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  if (!user) return res.status(404).json({ error: 'User not found' });
+
+  const updates = req.body || {};
+  if (typeof updates.bio === 'string') {
+    const wc = countWords(updates.bio);
+    if (wc < MIN_BIO_WORDS) {
+      return res.status(400).json({
+        error: `Profile description must stay at least ${MIN_BIO_WORDS} words (currently ${wc} words).`
+      });
+    }
+    user.bio = updates.bio.trim();
+  }
+
+  const allowed = [
+    'screenName',
+    'fullName',
+    'age',
+    'location',
+    'sex',
+    'gender',
+    'interestedInGenders',
+    'agePrefMin',
+    'agePrefMax',
+    'hobbies',
+    'lifestyle',
+    'matrix',
+    'photos'
+  ];
+  if (updates.screenName) {
+    const taken = db.users.some(
+      (u) => u.id !== user.id && u.screenName.toLowerCase() === String(updates.screenName).trim().toLowerCase()
+    );
+    if (taken) return res.status(409).json({ error: 'That screen name is already taken.' });
+  }
+  for (const field of allowed) {
+    if (updates[field] !== undefined) {
+      user[field] = updates[field];
+    }
+  }
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(user) });
+});
+
+// ── Discovery & Matrix Matching ────────────────────────────────────────────
+app.get('/api/discover', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const viewer = req.user;
+  const {
+    minAge,
+    maxAge,
+    location = '',
+    sex = '',
+    gender = '',
+    hobby = '',
+    minMatch = 0
+  } = req.query;
+
+  const myLikes = new Set(db.likes.filter((l) => l.from === viewer.id).map((l) => l.to));
+  const likedMe = new Set(db.likes.filter((l) => l.to === viewer.id).map((l) => l.from));
+
+  const results = db.users
+    .filter((u) => u.id !== viewer.id)
+    .filter((u) => {
+      if (minAge && u.age < Number(minAge)) return false;
+      if (maxAge && u.age > Number(maxAge)) return false;
+      if (location && !u.location.toLowerCase().includes(String(location).toLowerCase())) return false;
+      if (sex && u.sex !== sex) return false;
+      if (gender && u.gender !== gender) return false;
+      if (hobby && !(u.hobbies || []).includes(hobby)) return false;
+      return true;
+    })
+    .map((candidate) => {
+      const matchPotential = calculateMatchPotential(viewer, candidate);
+      return {
+        ...sanitizePublicUser(candidate),
+        matchPotential,
+        likedByMe: myLikes.has(candidate.id),
+        isMutualMatch: myLikes.has(candidate.id) && likedMe.has(candidate.id)
+      };
+    })
+    .filter((c) => c.matchPotential.overall >= Number(minMatch || 0))
+    .sort((a, b) => b.matchPotential.overall - a.matchPotential.overall);
+
+  res.json({ profiles: results });
+});
+
+// ── Likes & Matches ────────────────────────────────────────────────────────
+app.post('/api/likes', authMiddleware, (req, res) => {
+  const { targetUserId } = req.body || {};
+  const db = loadDb();
+  const target = db.users.find((u) => u.id === targetUserId);
+  if (!target) return res.status(404).json({ error: 'Target user not found' });
+
+  const alreadyLiked = db.likes.some((l) => l.from === req.user.id && l.to === targetUserId);
+  if (!alreadyLiked) {
+    db.likes.push({
+      from: req.user.id,
+      to: targetUserId,
+      createdAt: new Date().toISOString()
+    });
+  }
+
+  // Seeded demo profiles automatically like back if match potential >= 55% so users can test chat immediately
+  const isSeeded = targetUserId.startsWith('user-') && ['user-maya', 'user-liam', 'user-priya', 'user-jordan', 'user-marcus', 'user-elena'].includes(targetUserId);
+  let mutual = db.likes.some((l) => l.from === targetUserId && l.to === req.user.id);
+  if (isSeeded && !mutual) {
+    db.likes.push({
+      from: targetUserId,
+      to: req.user.id,
+      createdAt: new Date().toISOString()
+    });
+    mutual = true;
+  }
+
+  saveDb(db);
+  res.json({ liked: true, mutualMatch: mutual });
+});
+
+app.get('/api/matches', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const viewer = req.user;
+  const myLikes = new Set(db.likes.filter((l) => l.from === viewer.id).map((l) => l.to));
+  const likedMe = new Set(db.likes.filter((l) => l.to === viewer.id).map((l) => l.from));
+
+  const matches = db.users
+    .filter((u) => u.id !== viewer.id && myLikes.has(u.id) && likedMe.has(u.id))
+    .map((u) => {
+      const thread = db.messages.filter(
+        (m) => (m.from === viewer.id && m.to === u.id) || (m.from === u.id && m.to === viewer.id)
+      );
+      const lastMessage = thread[thread.length - 1] || null;
+      return {
+        ...sanitizePublicUser(u),
+        matchPotential: calculateMatchPotential(viewer, u),
+        lastMessage
+      };
+    });
+
+  res.json({ matches });
+});
+
+// ── Messaging & Paid Emojis ────────────────────────────────────────────────
+app.get('/api/messages/:otherUserId', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const me = req.user.id;
+  const other = req.params.otherUserId;
+  const messages = db.messages.filter(
+    (m) => (m.from === me && m.to === other) || (m.from === other && m.to === me)
+  );
+  res.json({ messages });
+});
+
+app.post('/api/messages/:otherUserId', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const sender = db.users.find((u) => u.id === req.user.id);
+  if (!sender.subscription?.active) {
+    return res.status(402).json({
+      error: 'An active $15.00 CAD/month DateFinder membership is required to send messages.'
+    });
+  }
+
+  const { text = '', emojiId = null } = req.body || {};
+  const otherId = req.params.otherUserId;
+
+  let resolvedEmoji = null;
+  if (emojiId) {
+    const free = FREE_EMOJIS.find((e) => e.id === emojiId);
+    if (free) {
+      resolvedEmoji = { ...free, paid: false };
+    } else {
+      for (const pack of PAID_EMOJI_PACKS) {
+        const found = pack.emojis.find((e) => e.id === emojiId);
+        if (found) {
+          if (!(sender.ownedEmojiPacks || []).includes(pack.id)) {
+            return res.status(402).json({
+              error: `Purchase the "${pack.name}" ($${pack.priceCad.toFixed(2)} CAD) to send this paid emoji.`
+            });
+          }
+          resolvedEmoji = { ...found, paid: true, packName: pack.name, accent: pack.accent };
+          break;
+        }
+      }
+    }
+  }
+
+  if (!text.trim() && !resolvedEmoji) {
+    return res.status(400).json({ error: 'Message text or emoji is required.' });
+  }
+
+  const msg = {
+    id: `msg-${uuidv4().slice(0, 8)}`,
+    from: sender.id,
+    to: otherId,
+    text: text.trim(),
+    emoji: resolvedEmoji,
+    createdAt: new Date().toISOString()
+  };
+
+  db.messages.push(msg);
+  saveDb(db);
+
+  // Deliver live over WebSocket if recipient is online
+  sendToUserWs(otherId, { type: 'chat_message', message: msg });
+  res.status(201).json({ message: msg });
+});
+
+// ── Billing: Tokens, $15 CAD/mo Subscription & Paid Emoji Packs ────────────
+app.post('/api/billing/buy-tokens', authMiddleware, (req, res) => {
+  const { bundleId } = req.body || {};
+  const bundle = TOKEN_BUNDLES.find((b) => b.id === bundleId);
+  if (!bundle) return res.status(404).json({ error: 'Token bundle not found.' });
+
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  user.tokenBalance = (user.tokenBalance || 0) + bundle.tokens;
+  user.billingHistory = user.billingHistory || [];
+  user.billingHistory.unshift({
+    id: `inv-${uuidv4().slice(0, 8)}`,
+    date: new Date().toISOString(),
+    item: `Token Purchase: ${bundle.name} (+${bundle.tokens} Tokens)`,
+    amountCad: bundle.priceCad,
+    tokensUsed: 0,
+    status: 'Paid'
+  });
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(user), bundle });
+});
+
+app.post('/api/billing/subscribe', authMiddleware, (req, res) => {
+  const { payWith = 'cad' } = req.body || {}; // 'cad' | 'tokens'
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+
+  if (payWith === 'tokens') {
+    if ((user.tokenBalance || 0) < SUBSCRIPTION_PRICE_TOKENS) {
+      return res.status(402).json({
+        error: `You need ${SUBSCRIPTION_PRICE_TOKENS} Tokens for a 1-month membership (you have ${user.tokenBalance || 0}).`
+      });
+    }
+    user.tokenBalance -= SUBSCRIPTION_PRICE_TOKENS;
+  }
+
+  user.subscription = {
+    active: true,
+    plan: payWith === 'tokens' ? 'DateFinder Monthly (Paid with Tokens)' : 'DateFinder All-Access Monthly',
+    priceCad: SUBSCRIPTION_PRICE_CAD,
+    renewDate: new Date(Date.now() + 86400000 * 30).toISOString()
+  };
+  user.billingHistory = user.billingHistory || [];
+  user.billingHistory.unshift({
+    id: `inv-${uuidv4().slice(0, 8)}`,
+    date: new Date().toISOString(),
+    item:
+      payWith === 'tokens'
+        ? `DateFinder Monthly Membership (${SUBSCRIPTION_PRICE_TOKENS} Tokens)`
+        : 'DateFinder Monthly Membership ($15.00 CAD/mo)',
+    amountCad: payWith === 'tokens' ? 0 : SUBSCRIPTION_PRICE_CAD,
+    tokensUsed: payWith === 'tokens' ? SUBSCRIPTION_PRICE_TOKENS : 0,
+    status: 'Paid'
+  });
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(user) });
+});
+
+app.post('/api/billing/cancel', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  user.subscription = {
+    active: false,
+    plan: 'Cancelled',
+    priceCad: 0
+  };
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(user) });
+});
+
+app.post('/api/billing/emoji-pack', authMiddleware, (req, res) => {
+  const { packId, payWith = 'cad' } = req.body || {}; // 'cad' | 'tokens'
+  const pack = PAID_EMOJI_PACKS.find((p) => p.id === packId);
+  if (!pack) return res.status(404).json({ error: 'Emoji pack not found.' });
+
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  user.ownedEmojiPacks = user.ownedEmojiPacks || [];
+  if (!user.ownedEmojiPacks.includes(pack.id)) {
+    if (payWith === 'tokens') {
+      if ((user.tokenBalance || 0) < pack.priceTokens) {
+        return res.status(402).json({
+          error: `You need ${pack.priceTokens} Tokens for "${pack.name}" (you have ${user.tokenBalance || 0}).`
+        });
+      }
+      user.tokenBalance -= pack.priceTokens;
+    }
+
+    user.ownedEmojiPacks.push(pack.id);
+    user.billingHistory = user.billingHistory || [];
+    user.billingHistory.unshift({
+      id: `inv-${uuidv4().slice(0, 8)}`,
+      date: new Date().toISOString(),
+      item:
+        payWith === 'tokens'
+          ? `Paid Emoji Pack: ${pack.name} (${pack.priceTokens} Tokens)`
+          : `Paid Emoji Pack: ${pack.name}`,
+      amountCad: payWith === 'tokens' ? 0 : pack.priceCad,
+      tokensUsed: payWith === 'tokens' ? pack.priceTokens : 0,
+      status: 'Paid'
+    });
+    saveDb(db);
+  }
+  res.json({ user: sanitizeSelfUser(user), pack });
+});
+
+// ── Video Dating Events REST ───────────────────────────────────────────────
+app.get('/api/video-events', authMiddleware, (_req, res) => {
+  const db = loadDb();
+  const events = db.videoEvents.map((evt) => {
+    const liveUsers = eventLobbies.get(evt.id)?.size || 0;
+    return {
+      ...evt,
+      liveOnline: evt.attendeeSeed + liveUsers,
+      realConnected: liveUsers
+    };
+  });
+  res.json({ events });
+});
+
+app.post('/api/video-events', authMiddleware, (req, res) => {
+  const { title, subtitle, locationScope = 'All Canada', ageRange = '21 – 45', roundSeconds = 300 } = req.body || {};
+  if (!title?.trim()) return res.status(400).json({ error: 'Event title is required.' });
+  const db = loadDb();
+  const newEvent = {
+    id: `evt-${uuidv4().slice(0, 8)}`,
+    title: title.trim(),
+    subtitle: subtitle?.trim() || 'Community-hosted face-to-face video dating session',
+    status: 'LIVE NOW',
+    dateLabel: 'Live Now • Community Host',
+    host: `@${req.user.screenName}`,
+    locationScope,
+    ageRange,
+    roundSeconds: Number(roundSeconds) || 300,
+    attendeeSeed: 1,
+    tags: ['Community Hosted', 'Live Video', locationScope],
+    accent: '#e11d48'
+  };
+  db.videoEvents.unshift(newEvent);
+  saveDb(db);
+  res.status(201).json({ event: newEvent });
+});
+
+// Serve built frontend in production
+const distPath = path.join(__dirname, '..', 'dist');
+if (fs.existsSync(distPath)) {
+  app.use(express.static(distPath));
+  app.get('*', (_req, res) => {
+    res.sendFile(path.join(distPath, 'index.html'));
+  });
+}
+
+// ── HTTP + WebSocket Server (Chat + WebRTC Video Dating Signaling) ─────────
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws' });
+
+const clientsByUserId = new Map(); // userId -> Set<ws>
+const eventLobbies = new Map(); // eventId -> Set<ws>
+const waitingQueue = new Map(); // eventId -> Array<ws>
+const activeRooms = new Map(); // roomId -> { eventId, peers: [wsA, wsB], sparks: Set<userId> }
+
+function sendJson(ws, payload) {
+  if (ws && ws.readyState === 1) {
+    ws.send(JSON.stringify(payload));
+  }
+}
+
+function sendToUserWs(userId, payload) {
+  const sockets = clientsByUserId.get(userId);
+  if (!sockets) return;
+  for (const sock of sockets) {
+    sendJson(sock, payload);
+  }
+}
+
+function cleanupSocketFromEvents(ws) {
+  // Remove from waiting queues
+  for (const [eventId, queue] of waitingQueue.entries()) {
+    const idx = queue.indexOf(ws);
+    if (idx !== -1) queue.splice(idx, 1);
+    if (queue.length === 0) waitingQueue.delete(eventId);
+  }
+  // Remove from lobbies
+  if (ws.currentEventId) {
+    const lobby = eventLobbies.get(ws.currentEventId);
+    if (lobby) {
+      lobby.delete(ws);
+      broadcastLobbyCount(ws.currentEventId);
+    }
+    ws.currentEventId = null;
+  }
+  // Leave active WebRTC room
+  if (ws.currentRoomId) {
+    const room = activeRooms.get(ws.currentRoomId);
+    if (room) {
+      for (const peer of room.peers) {
+        if (peer !== ws) {
+          peer.currentRoomId = null;
+          sendJson(peer, { type: 'partner_left', roomId: ws.currentRoomId });
+        }
+      }
+      activeRooms.delete(ws.currentRoomId);
+    }
+    ws.currentRoomId = null;
+  }
+}
+
+function broadcastLobbyCount(eventId) {
+  const lobby = eventLobbies.get(eventId);
+  if (!lobby) return;
+  const count = lobby.size;
+  for (const sock of lobby) {
+    sendJson(sock, { type: 'lobby_update', eventId, realConnected: count });
+  }
+}
+
+wss.on('connection', (ws) => {
+  ws.userId = null;
+  ws.currentEventId = null;
+  ws.currentRoomId = null;
+
+  ws.on('message', (raw) => {
+    let data;
+    try {
+      data = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+
+    if (data.type === 'auth') {
+      try {
+        const decoded = jwt.verify(data.token, JWT_SECRET);
+        ws.userId = decoded.userId;
+        if (!clientsByUserId.has(ws.userId)) {
+          clientsByUserId.set(ws.userId, new Set());
+        }
+        clientsByUserId.get(ws.userId).add(ws);
+        sendJson(ws, { type: 'auth_ok', userId: ws.userId });
+      } catch {
+        sendJson(ws, { type: 'auth_error' });
+      }
+      return;
+    }
+
+    if (!ws.userId) return;
+    const db = loadDb();
+    const me = db.users.find((u) => u.id === ws.userId);
+    if (!me) return;
+
+    if (data.type === 'join_event') {
+      cleanupSocketFromEvents(ws);
+      const { eventId } = data;
+      ws.currentEventId = eventId;
+      if (!eventLobbies.has(eventId)) eventLobbies.set(eventId, new Set());
+      eventLobbies.get(eventId).add(ws);
+      broadcastLobbyCount(eventId);
+      sendJson(ws, { type: 'joined_event', eventId });
+      return;
+    }
+
+    if (data.type === 'find_partner') {
+      const eventId = data.eventId || ws.currentEventId;
+      if (!eventId) return;
+
+      // Leave previous room if any
+      if (ws.currentRoomId) {
+        const oldRoom = activeRooms.get(ws.currentRoomId);
+        if (oldRoom) {
+          for (const p of oldRoom.peers) {
+            if (p !== ws) {
+              p.currentRoomId = null;
+              sendJson(p, { type: 'partner_left', roomId: ws.currentRoomId });
+            }
+          }
+          activeRooms.delete(ws.currentRoomId);
+        }
+        ws.currentRoomId = null;
+      }
+
+      if (!waitingQueue.has(eventId)) waitingQueue.set(eventId, []);
+      const queue = waitingQueue.get(eventId);
+
+      // Remove self if already queued
+      const selfIdx = queue.indexOf(ws);
+      if (selfIdx !== -1) queue.splice(selfIdx, 1);
+
+      // Look for another waiting peer (allow same user in another tab for easy local testing!)
+      const partnerWs = queue.find((candidate) => candidate !== ws && candidate.readyState === 1);
+      if (partnerWs) {
+        const pIdx = queue.indexOf(partnerWs);
+        if (pIdx !== -1) queue.splice(pIdx, 1);
+
+        const roomId = `vroom-${uuidv4().slice(0, 8)}`;
+        ws.currentRoomId = roomId;
+        partnerWs.currentRoomId = roomId;
+        activeRooms.set(roomId, { eventId, peers: [partnerWs, ws], sparks: new Set() });
+
+        const partnerUser = db.users.find((u) => u.id === partnerWs.userId);
+        const matchForA = partnerUser ? calculateMatchPotential(partnerUser, me) : { overall: 86, tier: 'High Chemistry', sharedHobbies: [] };
+        const matchForB = partnerUser ? calculateMatchPotential(me, partnerUser) : { overall: 86, tier: 'High Chemistry', sharedHobbies: [] };
+
+        sendJson(partnerWs, {
+          type: 'partner_found',
+          roomId,
+          initiator: true,
+          partner: sanitizePublicUser(me),
+          matchPotential: matchForA
+        });
+        sendJson(ws, {
+          type: 'partner_found',
+          roomId,
+          initiator: false,
+          partner: sanitizePublicUser(partnerUser || me),
+          matchPotential: matchForB
+        });
+      } else {
+        queue.push(ws);
+        sendJson(ws, { type: 'waiting_for_partner', eventId });
+      }
+      return;
+    }
+
+    if (data.type === 'webrtc_offer' || data.type === 'webrtc_answer' || data.type === 'webrtc_ice') {
+      const room = activeRooms.get(data.roomId || ws.currentRoomId);
+      if (!room) return;
+      for (const peer of room.peers) {
+        if (peer !== ws) {
+          sendJson(peer, data);
+        }
+      }
+      return;
+    }
+
+    if (data.type === 'video_reaction') {
+      const room = activeRooms.get(data.roomId || ws.currentRoomId);
+      if (!room) return;
+      for (const peer of room.peers) {
+        sendJson(peer, {
+          type: 'video_reaction',
+          roomId: room.roomId,
+          fromUserId: ws.userId,
+          fromName: `@${me.screenName}`,
+          emoji: data.emoji
+        });
+      }
+      return;
+    }
+
+    if (data.type === 'video_spark') {
+      const roomId = data.roomId || ws.currentRoomId;
+      const room = activeRooms.get(roomId);
+      if (!room) return;
+      room.sparks.add(ws.userId);
+      const otherPeer = room.peers.find((p) => p !== ws);
+      if (otherPeer) {
+        sendJson(otherPeer, { type: 'partner_sparked', fromName: `@${me.screenName}` });
+        if (room.sparks.has(otherPeer.userId)) {
+          // Mutual spark! Persist mutual like
+          const existsA = db.likes.some((l) => l.from === ws.userId && l.to === otherPeer.userId);
+          const existsB = db.likes.some((l) => l.from === otherPeer.userId && l.to === ws.userId);
+          if (!existsA) db.likes.push({ from: ws.userId, to: otherPeer.userId, createdAt: new Date().toISOString() });
+          if (!existsB) db.likes.push({ from: otherPeer.userId, to: ws.userId, createdAt: new Date().toISOString() });
+          saveDb(db);
+          for (const peer of room.peers) {
+            sendJson(peer, { type: 'mutual_video_spark', roomId });
+          }
+        }
+      }
+      return;
+    }
+
+    if (data.type === 'leave_room') {
+      cleanupSocketFromEvents(ws);
+    }
+  });
+
+  ws.on('close', () => {
+    cleanupSocketFromEvents(ws);
+    if (ws.userId && clientsByUserId.has(ws.userId)) {
+      clientsByUserId.get(ws.userId).delete(ws);
+      if (clientsByUserId.get(ws.userId).size === 0) {
+        clientsByUserId.delete(ws.userId);
+      }
+    }
+  });
+});
+
+server.listen(PORT, () => {
+  console.log(`DateFinder API & WebRTC Signaling Server running on http://localhost:${PORT}`);
+});

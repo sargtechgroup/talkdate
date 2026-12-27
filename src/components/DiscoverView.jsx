@@ -1,0 +1,384 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Heart,
+  MapPin,
+  Sparkles,
+  MessageCircle,
+  BookOpen,
+  X,
+  SlidersHorizontal
+} from 'lucide-react';
+import { apiRequest } from '../api.js';
+
+function ProfileCard({ profile, onLike, onOpenStory, onOpenChat }) {
+  const [photoIdx, setPhotoIdx] = useState(0);
+  const photos =
+    profile.photos && profile.photos.length > 0
+      ? profile.photos
+      : ['https://images.unsplash.com/photo-1511367461989-f85a21fda167?auto=format&fit=crop&w=800&q=80'];
+  const mp = profile.matchPotential;
+
+  return (
+    <div className="profile-card">
+      <div className="photo-stage">
+        <img
+          src={photos[photoIdx] || photos[0]}
+          alt={profile.screenName}
+          onClick={() => setPhotoIdx((photoIdx + 1) % photos.length)}
+          style={{ cursor: 'pointer' }}
+        />
+        {photos.length > 1 && (
+          <div className="photo-dots">
+            {photos.map((_, idx) => (
+              <div
+                key={idx}
+                className={`photo-dot ${idx === photoIdx ? 'active' : ''}`}
+                onClick={() => setPhotoIdx(idx)}
+              />
+            ))}
+          </div>
+        )}
+        <div className="match-pill-overlay">
+          <div className="match-pct">{mp.overall}%</div>
+          <div className="match-label">{mp.tier}</div>
+        </div>
+      </div>
+
+      <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+            <h3 style={{ fontSize: '1.3rem' }}>
+              @{profile.screenName}, {profile.age}
+            </h3>
+            <span className="badge badge-purple">{profile.gender}</span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-muted)', fontSize: '0.84rem', marginTop: 3 }}>
+            <MapPin size={14} color="#fb7185" /> {profile.location} • Sex: {profile.sex}
+          </div>
+        </div>
+
+        {/* Match Potential Breakdown */}
+        <div
+          style={{
+            background: 'var(--bg-subtle)',
+            border: '1px solid var(--border)',
+            borderRadius: 12,
+            padding: 12,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6
+          }}
+        >
+          <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#be123c', display: 'flex', alignItems: 'center', gap: 5 }}>
+            <Sparkles size={13} /> MATRIX MATCH POTENTIAL BREAKDOWN
+          </div>
+          {[
+            { label: 'Hobbies', val: mp.breakdown.hobbies },
+            { label: 'Personality Matrix', val: mp.breakdown.matrix },
+            { label: 'Lifestyle & Values', val: mp.breakdown.lifestyle },
+            { label: 'Age / Loc / Prefs', val: mp.breakdown.demographics }
+          ].map((row) => (
+            <div className="meter-row" key={row.label}>
+              <span style={{ width: 112 }}>{row.label}</span>
+              <div className="meter-bar">
+                <div style={{ width: `${row.val}%` }} />
+              </div>
+              <strong style={{ width: 34, textAlign: 'right', color: 'var(--text)' }}>{row.val}%</strong>
+            </div>
+          ))}
+        </div>
+
+        {/* Shared Hobbies / Highlights */}
+        <div className="chip-grid">
+          {(mp.sharedHobbies.length > 0 ? mp.sharedHobbies : profile.hobbies || [])
+            .slice(0, 5)
+            .map((h) => (
+              <span
+                key={h}
+                className={`chip ${mp.sharedHobbies.includes(h) ? 'selected' : ''}`}
+                style={{ padding: '4px 10px', fontSize: '0.75rem' }}
+              >
+                {h}
+              </span>
+            ))}
+        </div>
+
+        <p
+          style={{
+            fontSize: '0.85rem',
+            color: 'var(--text-muted)',
+            display: '-webkit-box',
+            WebkitLineClamp: 3,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden'
+          }}
+        >
+          {profile.bio}
+        </p>
+
+        <div style={{ display: 'flex', gap: 8, marginTop: 'auto', paddingTop: 6 }}>
+          <button className="btn btn-secondary btn-sm" style={{ flex: 1 }} onClick={() => onOpenStory(profile)}>
+            <BookOpen size={15} /> Read 500w Story
+          </button>
+          {profile.isMutualMatch ? (
+            <button className="btn btn-gold btn-sm" style={{ flex: 1 }} onClick={() => onOpenChat(profile)}>
+              <MessageCircle size={15} /> Chat Match
+            </button>
+          ) : (
+            <button
+              className="btn btn-primary btn-sm"
+              style={{ flex: 1 }}
+              disabled={profile.likedByMe}
+              onClick={() => onLike(profile)}
+            >
+              <Heart size={15} fill={profile.likedByMe ? '#fff' : 'none'} />
+              {profile.likedByMe ? 'Liked' : 'Like & Match'}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function DiscoverView({ config, onOpenChat, showToast }) {
+  const [profiles, setProfiles] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedProfile, setSelectedProfile] = useState(null);
+  const [filters, setFilters] = useState({
+    minAge: 18,
+    maxAge: 60,
+    location: '',
+    sex: '',
+    gender: '',
+    hobby: '',
+    minMatch: 0
+  });
+
+  async function loadProfiles(activeFilters = filters) {
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      Object.entries(activeFilters).forEach(([k, v]) => {
+        if (v !== '' && v !== 0 && v !== null) qs.set(k, String(v));
+      });
+      const data = await apiRequest(`/api/discover?${qs.toString()}`);
+      setProfiles(data.profiles || []);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadProfiles();
+  }, []);
+
+  async function handleLike(profile) {
+    try {
+      const res = await apiRequest('/api/likes', {
+        method: 'POST',
+        body: JSON.stringify({ targetUserId: profile.id })
+      });
+      if (res.mutualMatch) {
+        showToast(`It's a Mutual Match with @${profile.screenName}! You can now chat & send Paid Emojis.`);
+      } else {
+        showToast(`Sent a Like to @${profile.screenName}!`);
+      }
+      loadProfiles();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'end', marginBottom: 18, flexWrap: 'wrap', gap: 12 }}>
+        <div>
+          <h2 style={{ fontSize: '1.9rem' }}>Discover Matches</h2>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem' }}>
+            Ranked by your Compatibility Matrix — filter by Age, Location, Sex, Gender, and Hobbies.
+          </p>
+        </div>
+        <span className="badge badge-rose">
+          <SlidersHorizontal size={13} /> {profiles.length} Matches Shown
+        </span>
+      </div>
+
+      {/* Filter Bar */}
+      <div className="filter-bar">
+        <div className="field">
+          <label>Min Age</label>
+          <input
+            type="number"
+            min={18}
+            max={99}
+            value={filters.minAge}
+            onChange={(e) => setFilters({ ...filters, minAge: Number(e.target.value) })}
+          />
+        </div>
+        <div className="field">
+          <label>Max Age</label>
+          <input
+            type="number"
+            min={18}
+            max={99}
+            value={filters.maxAge}
+            onChange={(e) => setFilters({ ...filters, maxAge: Number(e.target.value) })}
+          />
+        </div>
+        <div className="field">
+          <label>Location</label>
+          <input
+            placeholder="e.g. Toronto, BC..."
+            value={filters.location}
+            onChange={(e) => setFilters({ ...filters, location: e.target.value })}
+          />
+        </div>
+        <div className="field">
+          <label>Sex</label>
+          <select value={filters.sex} onChange={(e) => setFilters({ ...filters, sex: e.target.value })}>
+            <option value="">Any Sex</option>
+            {(config?.sexOptions || []).map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label>Gender</label>
+          <select value={filters.gender} onChange={(e) => setFilters({ ...filters, gender: e.target.value })}>
+            <option value="">Any Gender</option>
+            {(config?.genderOptions || []).map((g) => (
+              <option key={g} value={g}>{g}</option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label>Hobby</label>
+          <select value={filters.hobby} onChange={(e) => setFilters({ ...filters, hobby: e.target.value })}>
+            <option value="">Any Hobby</option>
+            {(config?.hobbies || []).map((h) => (
+              <option key={h} value={h}>{h}</option>
+            ))}
+          </select>
+        </div>
+        <div className="field" style={{ justifyContent: 'flex-end' }}>
+          <button className="btn btn-primary" onClick={() => loadProfiles(filters)}>
+            Apply Filters
+          </button>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="card" style={{ textAlign: 'center', padding: 48, color: 'var(--text-muted)' }}>
+          Calculating Compatibility Matrix scores...
+        </div>
+      ) : profiles.length === 0 ? (
+        <div className="card" style={{ textAlign: 'center', padding: 48 }}>
+          <h3 style={{ marginBottom: 8 }}>No profiles match those filters</h3>
+          <p style={{ color: 'var(--text-muted)', marginBottom: 16 }}>
+            Try widening your age range, city, or hobby filter.
+          </p>
+          <button
+            className="btn btn-secondary"
+            onClick={() => {
+              const reset = { minAge: 18, maxAge: 65, location: '', sex: '', gender: '', hobby: '', minMatch: 0 };
+              setFilters(reset);
+              loadProfiles(reset);
+            }}
+          >
+            Reset Filters
+          </button>
+        </div>
+      ) : (
+        <div className="profiles-grid">
+          {profiles.map((p) => (
+            <ProfileCard
+              key={p.id}
+              profile={p}
+              onLike={handleLike}
+              onOpenStory={setSelectedProfile}
+              onOpenChat={onOpenChat}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Full 500+ Word Story Modal */}
+      {selectedProfile && (
+        <div className="modal-backdrop" onClick={() => setSelectedProfile(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <div>
+                <h2 style={{ fontSize: '1.6rem' }}>
+                  @{selectedProfile.screenName}, {selectedProfile.age}
+                </h2>
+                <div style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+                  {selectedProfile.location} • {selectedProfile.gender} • {selectedProfile.sex}
+                </div>
+              </div>
+              <button className="btn btn-secondary btn-sm" onClick={() => setSelectedProfile(null)}>
+                <X size={16} />
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 18 }}>
+              {(selectedProfile.photos || []).map((url, idx) => (
+                <img
+                  key={idx}
+                  src={url}
+                  alt={selectedProfile.screenName}
+                  style={{ width: '100%', height: 180, objectFit: 'cover', borderRadius: 14 }}
+                />
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+              <span className="badge badge-rose">
+                {selectedProfile.matchPotential.overall}% Match Potential ({selectedProfile.matchPotential.tier})
+              </span>
+              {(selectedProfile.matchPotential.highlights || []).map((hl) => (
+                <span key={hl} className="badge badge-emerald">
+                  {hl}
+                </span>
+              ))}
+            </div>
+
+            <h4 style={{ marginBottom: 8, color: '#be123c' }}>Full Story (500+ Words)</h4>
+            <div style={{ whiteSpace: 'pre-line', color: 'var(--text)', fontSize: '0.93rem', lineHeight: 1.7, marginBottom: 20 }}>
+              {selectedProfile.bio}
+            </div>
+
+            <div style={{ display: 'flex', gap: 10 }}>
+              {selectedProfile.isMutualMatch ? (
+                <button
+                  className="btn btn-gold"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    const p = selectedProfile;
+                    setSelectedProfile(null);
+                    onOpenChat(p);
+                  }}
+                >
+                  <MessageCircle size={16} /> Open Chat
+                </button>
+              ) : (
+                <button
+                  className="btn btn-primary"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    handleLike(selectedProfile);
+                    setSelectedProfile(null);
+                  }}
+                >
+                  <Heart size={16} /> Like @{selectedProfile.screenName}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

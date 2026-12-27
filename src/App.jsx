@@ -1,0 +1,284 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Heart,
+  Compass,
+  Video,
+  MessageCircle,
+  Crown,
+  User,
+  LogOut
+} from 'lucide-react';
+import { apiRequest, getToken, setToken, getWsUrl } from './api.js';
+import AuthView from './components/AuthView.jsx';
+import DiscoverView from './components/DiscoverView.jsx';
+import VideoDatingView from './components/VideoDatingView.jsx';
+import ChatView from './components/ChatView.jsx';
+import StoreBillingView from './components/StoreBillingView.jsx';
+import ProfileView from './components/ProfileView.jsx';
+
+export default function App() {
+  const [config, setConfig] = useState(null);
+  const [user, setUser] = useState(null);
+  const [checkingAuth, setCheckingAuth] = useState(true);
+  const [tab, setTab] = useState('discover');
+  const [chatPartner, setChatPartner] = useState(null);
+  const [toast, setToast] = useState('');
+  const [incomingMessage, setIncomingMessage] = useState(null);
+  const [wsEvent, setWsEvent] = useState(null);
+
+  const wsRef = useRef(null);
+  const toastTimer = useRef(null);
+
+  function showToast(msg) {
+    setToast(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 4200);
+  }
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const cfg = await apiRequest('/api/config');
+        setConfig(cfg);
+      } catch {
+        // ignore
+      }
+      const token = getToken();
+      if (token) {
+        try {
+          const me = await apiRequest('/api/auth/me');
+          setUser(me.user);
+        } catch {
+          setToken('');
+        }
+      }
+      setCheckingAuth(false);
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    const token = getToken();
+    if (!token) return;
+
+    const ws = new WebSocket(getWsUrl());
+    wsRef.current = ws;
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: 'auth', token }));
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.type === 'chat_message') {
+          setIncomingMessage(data.message);
+        } else {
+          setWsEvent({ ...data, _ts: Date.now() });
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    return () => {
+      ws.close();
+      wsRef.current = null;
+    };
+  }, [user?.id]);
+
+  function handleAuthSuccess(token, loggedInUser) {
+    setToken(token);
+    setUser(loggedInUser);
+    setTab('discover');
+  }
+
+  function handleLogout() {
+    setToken('');
+    setUser(null);
+    setTab('discover');
+  }
+
+  function openChatWith(partner) {
+    setChatPartner(partner);
+    setTab('chat');
+  }
+
+  if (checkingAuth) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--text-muted)' }}>
+        Loading DateFinder...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <>
+        <AuthView config={config} onAuthSuccess={handleAuthSuccess} showToast={showToast} />
+        {toast && <div className="toast">{toast}</div>}
+      </>
+    );
+  }
+
+  const navItems = [
+    { id: 'discover', label: 'Discover Matches', icon: Compass },
+    { id: 'video', label: 'Video Dating Events', icon: Video, live: true },
+    { id: 'chat', label: 'Messages', icon: MessageCircle },
+    { id: 'store', label: 'Tokens, $15 Plan & Emojis', icon: Crown },
+    { id: 'profile', label: 'My Profile & Matrix', icon: User }
+  ];
+
+  return (
+    <div className="app-shell">
+      {/* Desktop Sidebar */}
+      <aside className="sidebar">
+        <div className="brand" style={{ cursor: 'pointer' }} onClick={() => setTab('discover')}>
+          <div className="brand-icon">
+            <Heart size={20} fill="#fff" color="#fff" />
+          </div>
+          <div>
+            <div className="serif" style={{ lineHeight: 1.1 }}>DateFinder</div>
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-soft)', fontWeight: 600 }}>
+              Matrix &amp; Live Video Dating
+            </div>
+          </div>
+        </div>
+
+        <nav className="sidebar-nav">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                className={`nav-item ${tab === item.id ? 'active' : ''}`}
+                onClick={() => setTab(item.id)}
+              >
+                <Icon size={18} />
+                <span style={{ flex: 1 }}>{item.label}</span>
+                {item.live && <span className="live-dot" />}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="sidebar-footer">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <img
+              src={user.photos?.[0] || 'https://images.unsplash.com/photo-1511367461989-f85a21fda167?auto=format&fit=crop&w=160&q=80'}
+              alt={user.screenName}
+              style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover', border: '2px solid #fff' }}
+            />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ fontWeight: 700, fontSize: '0.88rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                @{user.screenName}
+              </div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-soft)' }}>{user.location}</div>
+            </div>
+          </div>
+
+          <div
+            onClick={() => setTab('store')}
+            style={{
+              cursor: 'pointer',
+              background: '#ffffff',
+              border: '1px solid var(--border)',
+              borderRadius: 12,
+              padding: '8px 10px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              fontSize: '0.82rem'
+            }}
+          >
+            <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>🪙 Token Wallet</span>
+            <strong style={{ color: '#b45309' }}>{user.tokenBalance ?? 0} Tokens</strong>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className={`badge ${user.subscription?.active ? 'badge-gold' : 'badge-rose'}`}>
+              {user.subscription?.active ? 'CAD Member ★' : 'Free Preview'}
+            </span>
+            <button className="btn btn-ghost btn-sm" onClick={handleLogout} title="Sign Out">
+              <LogOut size={15} /> Sign Out
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="main-area">
+        {/* Mobile Header */}
+        <header className="mobile-topbar">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div className="brand" onClick={() => setTab('discover')}>
+              <div className="brand-icon" style={{ width: 34, height: 34 }}>
+                <Heart size={16} fill="#fff" color="#fff" />
+              </div>
+              <span className="serif">DateFinder</span>
+            </div>
+            <button className="btn btn-ghost btn-sm" onClick={handleLogout}>
+              <LogOut size={15} />
+            </button>
+          </div>
+          <div className="mobile-nav-strip">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                className={`btn btn-sm ${tab === item.id ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setTab(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </header>
+
+        <main className="main-container">
+          {tab === 'discover' && (
+            <DiscoverView config={config} onOpenChat={openChatWith} showToast={showToast} />
+          )}
+          {tab === 'video' && (
+            <VideoDatingView
+              user={user}
+              config={config}
+              wsRef={wsRef}
+              wsEvent={wsEvent}
+              onGoToStore={() => setTab('store')}
+              showToast={showToast}
+            />
+          )}
+          {tab === 'chat' && (
+            <ChatView
+              user={user}
+              config={config}
+              initialPartner={chatPartner}
+              incomingMessage={incomingMessage}
+              onGoToStore={() => setTab('store')}
+              onUserUpdate={setUser}
+              showToast={showToast}
+            />
+          )}
+          {tab === 'store' && (
+            <StoreBillingView
+              user={user}
+              config={config}
+              onUserUpdate={setUser}
+              showToast={showToast}
+            />
+          )}
+          {tab === 'profile' && (
+            <ProfileView
+              user={user}
+              config={config}
+              onUserUpdate={setUser}
+              showToast={showToast}
+            />
+          )}
+        </main>
+      </div>
+
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
