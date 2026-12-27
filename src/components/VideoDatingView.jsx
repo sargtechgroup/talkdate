@@ -13,7 +13,10 @@ import {
   RefreshCw,
   Camera,
   SwitchCamera,
-  Volume2
+  Volume2,
+  ShieldCheck,
+  ShieldAlert,
+  CalendarClock
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
 
@@ -36,7 +39,66 @@ const ICE_CONFIG = {
   iceCandidatePoolSize: 6
 };
 
-// Creates a smooth animated canvas video stream if the user has no physical webcam
+function formatTimeRange(startsAt, endsAt) {
+  if (!startsAt || !endsAt) return 'Scheduled Session';
+  const s = new Date(startsAt);
+  const e = new Date(endsAt);
+  const timeOpts = { hour: 'numeric', minute: '2-digit' };
+  const dateOpts = { month: 'short', day: 'numeric' };
+  const sameDay = s.toDateString() === e.toDateString();
+  if (sameDay) {
+    return `${s.toLocaleDateString([], dateOpts)} • ${s.toLocaleTimeString([], timeOpts)} – ${e.toLocaleTimeString([], timeOpts)}`;
+  }
+  return `${s.toLocaleDateString([], dateOpts)} ${s.toLocaleTimeString([], timeOpts)} – ${e.toLocaleDateString([], dateOpts)} ${e.toLocaleTimeString([], timeOpts)}`;
+}
+
+function getCountdownLabel(startsAt, endsAt, nowMs) {
+  if (!startsAt || !endsAt) return '';
+  const start = new Date(startsAt).getTime();
+  const end = new Date(endsAt).getTime();
+  if (nowMs >= end) return 'Event Closed';
+  const diffMs = nowMs < start ? start - nowMs : end - nowMs;
+  const totalMins = Math.max(0, Math.floor(diffMs / 60000));
+  const hrs = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  const span = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+  return nowMs < start ? `Opens in ${span}` : `Closes in ${span}`;
+}
+
+function toLocalDateTimeInput(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+// Fast local frame safety telemetry (skin exposure ratio & brightness) sent to AI Monitor
+function analyzeVideoFrame(videoEl) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 96;
+  canvas.height = 72;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(videoEl, 0, 0, 96, 72);
+  const { data } = ctx.getImageData(0, 0, 96, 72);
+  let skinPixels = 0;
+  let totalBrightness = 0;
+  const totalPixels = 96 * 72;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    totalBrightness += (r + g + b) / 3;
+    // Standard RGB skin-tone heuristic
+    if (r > 95 && g > 40 && b > 20 && r > g && r > b && Math.abs(r - g) > 15 && r - Math.min(g, b) > 15) {
+      skinPixels += 1;
+    }
+  }
+  return {
+    skinRatio: Number((skinPixels / totalPixels).toFixed(3)),
+    brightness: Math.round(totalBrightness / totalPixels),
+    frame: canvas.toDataURL('image/jpeg', 0.45)
+  };
+}
+
 function createDemoCanvasStream(name = 'You') {
   const canvas = document.createElement('canvas');
   canvas.width = 640;
@@ -98,8 +160,9 @@ export default function VideoDatingView({
   showToast
 }) {
   const [events, setEvents] = useState([]);
+  const [nowMs, setNowMs] = useState(Date.now());
   const [activeEvent, setActiveEvent] = useState(null);
-  const [roomState, setRoomState] = useState('idle'); // idle | lobby | waiting | connected
+  const [roomState, setRoomState] = useState('idle');
   const [roomId, setRoomId] = useState(null);
   const [partner, setPartner] = useState(null);
   const [partnerMatch, setPartnerMatch] = useState(null);
@@ -107,7 +170,7 @@ export default function VideoDatingView({
   const [micEnabled, setMicEnabled] = useState(true);
   const [facingMode, setFacingMode] = useState('user');
   const [usingVirtualCam, setUsingVirtualCam] = useState(false);
-  const [rtcStatus, setRtcStatus] = useState('idle'); // idle | connecting | connected | relay
+  const [rtcStatus, setRtcStatus] = useState('idle');
   const [remoteHasVideo, setRemoteHasVideo] = useState(false);
   const [remoteRelayFrame, setRemoteRelayFrame] = useState('');
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
@@ -115,10 +178,15 @@ export default function VideoDatingView({
   const [floatingReactions, setFloatingReactions] = useState([]);
   const [sparkSent, setSparkSent] = useState(false);
   const [mutualSpark, setMutualSpark] = useState(false);
+  const [aiWarning, setAiWarning] = useState('');
 
+  // Host custom event modal (with From → To schedule)
   const [showHostModal, setShowHostModal] = useState(false);
   const [newEventTitle, setNewEventTitle] = useState('');
+  const [newEventSubtitle, setNewEventSubtitle] = useState('');
   const [newEventScope, setNewEventScope] = useState('All Canada');
+  const [newEventStart, setNewEventStart] = useState(() => toLocalDateTimeInput(new Date()));
+  const [newEventEnd, setNewEventEnd] = useState(() => toLocalDateTimeInput(new Date(Date.now() + 2 * 3600 * 1000)));
 
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
@@ -153,10 +221,28 @@ export default function VideoDatingView({
 
   useEffect(() => {
     loadEvents();
+    const clock = setInterval(() => setNowMs(Date.now()), 15000);
     return () => {
+      clearInterval(clock);
       cleanupMediaAndRtc();
     };
   }, []);
+
+  // Periodic AI Safety Monitor scan while inside an active video event
+  useEffect(() => {
+    if (!activeEvent) return;
+    const scanTimer = setInterval(() => {
+      const videoEl = localVideoRef.current;
+      if (!videoEl || videoEl.readyState < 2 || usingVirtualCam) return;
+      try {
+        const metrics = analyzeVideoFrame(videoEl);
+        sendWs({ type: 'ai_frame_check', eventId: activeEvent.id, ...metrics });
+      } catch {
+        // ignore
+      }
+    }, 10000);
+    return () => clearInterval(scanTimer);
+  }, [activeEvent, usingVirtualCam]);
 
   useEffect(() => {
     if (localVideoRef.current && localStreamRef.current) {
@@ -200,7 +286,6 @@ export default function VideoDatingView({
     }
   }
 
-  // Automatic WSS Video Relay Fallback when strict cellular/NAT blocks direct WebRTC P2P
   function startRelaySender(targetRoomId) {
     if (relaySendTimerRef.current || rtcConnectedRef.current) return;
     const canvas = document.createElement('canvas');
@@ -220,9 +305,9 @@ export default function VideoDatingView({
         const frame = canvas.toDataURL('image/jpeg', 0.55);
         sendWs({ type: 'video_frame', roomId: targetRoomId, frame });
       } catch {
-        // ignore transient frame error
+        // ignore
       }
-    }, 140); // ~7 FPS smooth fallback over HTTPS/WSS
+    }, 140);
   }
 
   async function startLocalMedia(desiredFacing = facingMode, forceRestart = false) {
@@ -308,7 +393,7 @@ export default function VideoDatingView({
       try {
         await pc.addIceCandidate(new RTCIceCandidate(cand));
       } catch {
-        // ignore stale candidate
+        // ignore
       }
     }
   }
@@ -368,7 +453,6 @@ export default function VideoDatingView({
       }
     };
 
-    // If WebRTC P2P hasn't connected within 4.5s (e.g. cellular symmetric NAT), automatically activate WSS live video relay
     relayFallbackTimeoutRef.current = setTimeout(() => {
       if (!rtcConnectedRef.current && roomIdRef.current === activeRoomId) {
         setRtcStatus('relay');
@@ -383,11 +467,9 @@ export default function VideoDatingView({
     }
   }
 
-  // Strictly serialize all signaling messages so partner_found & webrtc_offer NEVER race!
   useEffect(() => {
     if (!subscribeWs) return;
     const unsubscribe = subscribeWs((msg) => {
-      // Handle high-frequency relay video frames immediately outside the signaling queue
       if (msg.type === 'video_frame') {
         if (!rtcConnectedRef.current && msg.frame) {
           setRemoteRelayFrame(msg.frame);
@@ -398,7 +480,31 @@ export default function VideoDatingView({
 
       signalChainRef.current = signalChainRef.current
         .then(async () => {
-          if (msg.type === 'waiting_for_partner') {
+          if (msg.type === 'event_closed') {
+            cleanupMediaAndRtc();
+            setActiveEvent(null);
+            setPartner(null);
+            setRoomId(null);
+            setRoomState('idle');
+            showToast(msg.reason || 'This Video Dating Event has ended and is now closed.');
+            loadEvents();
+          } else if (msg.type === 'ai_warning') {
+            setAiWarning(msg.reason);
+            showToast(`🛡️ AI Monitor Warning (${msg.strikes}/2): ${msg.reason}`);
+          } else if (msg.type === 'ai_removed') {
+            cleanupMediaAndRtc();
+            setActiveEvent(null);
+            setPartner(null);
+            setRoomId(null);
+            setRoomState('idle');
+            setAiWarning('');
+            showToast(`🛡️ Removed by AI Safety Monitor: ${msg.reason}`);
+          } else if (msg.type === 'ai_report_confirmed') {
+            closePeerConnection();
+            setPartner(null);
+            setRoomState('lobby');
+            showToast(`🛡️ ${msg.reason}`);
+          } else if (msg.type === 'waiting_for_partner') {
             setRoomState('waiting');
           } else if (msg.type === 'partner_found') {
             setRoomId(msg.roomId);
@@ -407,6 +513,7 @@ export default function VideoDatingView({
             setRoomState('connected');
             setSparkSent(false);
             setMutualSpark(false);
+            setAiWarning('');
             setTimeLeft(activeEventRef.current?.roundSeconds || 300);
             showToast(`Connected face-to-face with @${msg.partner.screenName}!`);
             await setupPeerConnection(msg.roomId, msg.initiator);
@@ -459,20 +566,23 @@ export default function VideoDatingView({
             showToast('Mutual Video Spark! You are now matched and can chat anytime!');
           }
         })
-        .catch(() => {
-          // keep signal chain alive even if one message fails
-        });
+        .catch(() => {});
     });
     return unsubscribe;
   }, [subscribeWs]);
 
   async function enterEvent(evt) {
+    if (evt.status !== 'LIVE NOW') {
+      showToast(evt.status === 'UPCOMING' ? 'This event has not opened yet.' : 'This event has closed.');
+      return;
+    }
     if (!user.subscription?.active) {
       showToast('Activate your $15.00 CAD/month membership to enter Live Video Dating Events.');
       onGoToStore();
       return;
     }
     setActiveEvent(evt);
+    setAiWarning('');
     setRoomState('lobby');
     await startLocalMedia();
     sendWs({ type: 'join_event', eventId: evt.id });
@@ -491,8 +601,18 @@ export default function VideoDatingView({
     setActiveEvent(null);
     setPartner(null);
     setRoomId(null);
+    setAiWarning('');
     setRoomState('idle');
     loadEvents();
+  }
+
+  function flagPartnerToAi() {
+    if (!roomId) return;
+    sendWs({
+      type: 'ai_report_partner',
+      roomId,
+      reason: 'Inappropriate conduct or content reported during live Video Dating Event.'
+    });
   }
 
   function toggleCam() {
@@ -553,14 +673,18 @@ export default function VideoDatingView({
         method: 'POST',
         body: JSON.stringify({
           title: newEventTitle,
+          subtitle: newEventSubtitle,
           locationScope: newEventScope,
+          startsAt: new Date(newEventStart).toISOString(),
+          endsAt: new Date(newEventEnd).toISOString(),
           roundSeconds: 300
         })
       });
       setShowHostModal(false);
       setNewEventTitle('');
+      setNewEventSubtitle('');
       loadEvents();
-      showToast('Live Video Dating Event created!');
+      showToast('AI-Verified Video Dating Event scheduled!');
     } catch (err) {
       showToast(err.message);
     }
@@ -573,28 +697,37 @@ export default function VideoDatingView({
     const showRelayImg = !remoteHasVideo && Boolean(remoteRelayFrame);
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-        {/* Event Header */}
+        {/* Event Header with From → To time & AI Safety Monitor badge */}
         <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span className="live-dot" />
-              <span className="badge badge-rose">LIVE VIDEO DATING EVENT</span>
+              <span className="badge badge-rose">LIVE VIDEO EVENT</span>
+              <span className="badge badge-emerald">
+                <ShieldCheck size={12} /> AI Safety Monitor Active
+              </span>
+              <span className="badge badge-gold">
+                <CalendarClock size={12} /> {getCountdownLabel(activeEvent.startsAt, activeEvent.endsAt, nowMs)}
+              </span>
               {roomState === 'connected' && (
                 <>
-                  <span className="badge badge-gold">
-                    <Clock size={12} /> Round Timer: {mm}:{ss}
+                  <span className="badge badge-purple">
+                    <Clock size={12} /> Round: {mm}:{ss}
                   </span>
                   <span className={`badge ${rtcStatus === 'connected' || rtcStatus === 'relay' ? 'badge-emerald' : 'badge-purple'}`}>
                     {rtcStatus === 'connected'
-                      ? 'HD P2P Video Connected'
+                      ? 'HD P2P Video'
                       : rtcStatus === 'relay'
-                      ? 'Live Relay Video Connected'
+                      ? 'Live Relay Video'
                       : 'Connecting Video...'}
                   </span>
                 </>
               )}
             </div>
             <h2 style={{ fontSize: '1.5rem', marginTop: 4 }}>{activeEvent.title}</h2>
+            <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              Event Hours: <strong>{formatTimeRange(activeEvent.startsAt, activeEvent.endsAt)}</strong> (auto-closes at end time)
+            </div>
           </div>
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -607,6 +740,25 @@ export default function VideoDatingView({
             </button>
           </div>
         </div>
+
+        {aiWarning && (
+          <div
+            className="card"
+            style={{
+              padding: '12px 16px',
+              background: '#fff1f2',
+              borderColor: '#fda4af',
+              color: '#be123c',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              fontSize: '0.88rem',
+              fontWeight: 600
+            }}
+          >
+            <ShieldAlert size={18} /> {aiWarning}
+          </div>
+        )}
 
         {/* Video Stage */}
         <div className="video-stage">
@@ -700,7 +852,7 @@ export default function VideoDatingView({
           </div>
         </div>
 
-        {/* Controls + Live Paid Emoji Reactions */}
+        {/* Controls + AI Flag + Live Paid Emoji Reactions */}
         <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button className={`btn ${camEnabled ? 'btn-secondary' : 'btn-primary'} btn-sm`} onClick={toggleCam}>
@@ -717,14 +869,24 @@ export default function VideoDatingView({
               </button>
             )}
             {roomState === 'connected' && (
-              <button
-                className={`btn ${mutualSpark ? 'btn-gold' : 'btn-primary'} btn-sm`}
-                onClick={sendSpark}
-                disabled={sparkSent && !mutualSpark}
-              >
-                <Heart size={15} fill={sparkSent || mutualSpark ? '#fff' : 'none'} />
-                {mutualSpark ? 'Mutual Match! ★' : sparkSent ? 'Spark Sent!' : 'Send Spark ❤️'}
-              </button>
+              <>
+                <button
+                  className={`btn ${mutualSpark ? 'btn-gold' : 'btn-primary'} btn-sm`}
+                  onClick={sendSpark}
+                  disabled={sparkSent && !mutualSpark}
+                >
+                  <Heart size={15} fill={sparkSent || mutualSpark ? '#fff' : 'none'} />
+                  {mutualSpark ? 'Mutual Match! ★' : sparkSent ? 'Spark Sent!' : 'Send Spark ❤️'}
+                </button>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  onClick={flagPartnerToAi}
+                  style={{ borderColor: '#fda4af', color: '#be123c' }}
+                  title="Immediately alert AI Safety Monitor and end room if content is inappropriate"
+                >
+                  <ShieldAlert size={15} /> Flag to AI
+                </button>
+              </>
             )}
           </div>
 
@@ -757,11 +919,11 @@ export default function VideoDatingView({
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'end', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'end', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
         <div>
           <h2 style={{ fontSize: '1.9rem' }}>Video Dating Events</h2>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem' }}>
-            Meet face-to-face on live video — speed-dating rounds matched by your Compatibility Matrix.
+            Scheduled face-to-face video rooms that auto-close on time and are actively protected by our AI Safety Monitor.
           </p>
         </div>
         <button className="btn btn-primary btn-sm" onClick={() => setShowHostModal(true)}>
@@ -769,48 +931,96 @@ export default function VideoDatingView({
         </button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 20 }}>
-        {events.map((evt) => (
-          <div key={evt.id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span className="badge badge-rose">
-                <span className="live-dot" /> {evt.status}
-              </span>
-              <span style={{ fontSize: '0.82rem', color: 'var(--emerald)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
-                <Users size={14} /> {evt.liveOnline} online
-              </span>
+      {/* AI Safety Monitor Banner */}
+      <div
+        className="card"
+        style={{
+          marginBottom: 20,
+          padding: '14px 18px',
+          background: 'linear-gradient(135deg, #ecfdf5, #ffffff)',
+          borderColor: '#a7f3d0',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 14,
+          flexWrap: 'wrap'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <ShieldCheck size={24} color="#059669" />
+          <div>
+            <strong style={{ color: '#065f46', fontSize: '0.94rem' }}>AI Event Safety Monitor Active</strong>
+            <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              All event listings, chats, and live video rooms are continuously monitored by AI to block explicit content, scams, and inappropriate behavior.
             </div>
-
-            <div>
-              <h3 style={{ fontSize: '1.3rem', marginBottom: 6 }}>{evt.title}</h3>
-              <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>{evt.subtitle}</p>
-            </div>
-
-            <div style={{ fontSize: '0.82rem', color: 'var(--text-soft)', display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <div>📍 Scope: <strong style={{ color: 'var(--text)' }}>{evt.locationScope}</strong> • Ages {evt.ageRange}</div>
-              <div>⏱️ Round Length: <strong style={{ color: 'var(--text)' }}>{Math.round(evt.roundSeconds / 60)} min face-to-face</strong></div>
-              <div>🎙️ Host: {evt.host}</div>
-            </div>
-
-            <div className="chip-grid">
-              {(evt.tags || []).map((t) => (
-                <span key={t} className="chip" style={{ padding: '4px 10px', fontSize: '0.75rem' }}>
-                  {t}
-                </span>
-              ))}
-            </div>
-
-            <button className="btn btn-primary" style={{ marginTop: 'auto' }} onClick={() => enterEvent(evt)}>
-              <Video size={16} /> Join Face-to-Face Video Room
-            </button>
           </div>
-        ))}
+        </div>
+        <span className="badge badge-emerald">24/7 AI Protected</span>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 20 }}>
+        {events.map((evt) => {
+          const countdown = getCountdownLabel(evt.startsAt, evt.endsAt, nowMs);
+          const isLive = evt.status === 'LIVE NOW' && countdown !== 'Event Closed';
+          const isUpcoming = evt.status === 'UPCOMING';
+          return (
+            <div key={evt.id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14, opacity: isLive || isUpcoming ? 1 : 0.7 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span className={`badge ${isLive ? 'badge-rose' : isUpcoming ? 'badge-purple' : 'badge-gold'}`}>
+                  {isLive && <span className="live-dot" />} {isLive ? 'LIVE NOW' : isUpcoming ? 'UPCOMING' : 'CLOSED'}
+                </span>
+                <span className="badge badge-emerald">
+                  <ShieldCheck size={12} /> AI Monitored
+                </span>
+                {isLive && (
+                  <span style={{ fontSize: '0.8rem', color: 'var(--emerald)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <Users size={13} /> {evt.liveOnline} online
+                  </span>
+                )}
+              </div>
+
+              <div>
+                <h3 style={{ fontSize: '1.3rem', marginBottom: 6 }}>{evt.title}</h3>
+                <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>{evt.subtitle}</p>
+              </div>
+
+              {/* Event From → To Schedule Box */}
+              <div className="soft-panel" style={{ fontSize: '0.82rem', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, color: 'var(--text)' }}>
+                  <CalendarClock size={14} color="#e11d48" /> {formatTimeRange(evt.startsAt, evt.endsAt)}
+                </div>
+                <div style={{ color: isLive ? '#be123c' : 'var(--text-muted)', fontWeight: 600 }}>
+                  {countdown} • Auto-closes when session ends
+                </div>
+              </div>
+
+              <div style={{ fontSize: '0.82rem', color: 'var(--text-soft)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div>📍 Scope: <strong style={{ color: 'var(--text)' }}>{evt.locationScope}</strong> • Ages {evt.ageRange}</div>
+                <div>⏱️ Round Length: <strong style={{ color: 'var(--text)' }}>{Math.round(evt.roundSeconds / 60)} min face-to-face</strong></div>
+                <div>🎙️ Host: {evt.host}</div>
+              </div>
+
+              <button
+                className={`btn ${isLive ? 'btn-primary' : 'btn-secondary'}`}
+                style={{ marginTop: 'auto' }}
+                disabled={!isLive}
+                onClick={() => enterEvent(evt)}
+              >
+                <Video size={16} />{' '}
+                {isLive ? 'Join Face-to-Face Video Room' : isUpcoming ? countdown : 'Event Closed'}
+              </button>
+            </div>
+          );
+        })}
       </div>
 
       {showHostModal && (
         <div className="modal-backdrop" onClick={() => setShowHostModal(false)}>
-          <form className="modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()} onSubmit={handleCreateEvent}>
-            <h3 style={{ fontSize: '1.4rem', marginBottom: 14 }}>Host a Live Video Dating Event</h3>
+          <form className="modal-card" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()} onSubmit={handleCreateEvent}>
+            <h3 style={{ fontSize: '1.4rem', marginBottom: 6 }}>Host a Scheduled Video Dating Event</h3>
+            <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: 14 }}>
+              Set the From → To times so the room auto-closes on schedule. All titles &amp; descriptions are checked by our AI Safety Monitor.
+            </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div className="field">
                 <label>Event Title</label>
@@ -820,6 +1030,34 @@ export default function VideoDatingView({
                   onChange={(e) => setNewEventTitle(e.target.value)}
                   required
                 />
+              </div>
+              <div className="field">
+                <label>Short Description</label>
+                <input
+                  placeholder="Who should join and what's the vibe?"
+                  value={newEventSubtitle}
+                  onChange={(e) => setNewEventSubtitle(e.target.value)}
+                />
+              </div>
+              <div className="form-grid">
+                <div className="field">
+                  <label>Start Time (From)</label>
+                  <input
+                    type="datetime-local"
+                    value={newEventStart}
+                    onChange={(e) => setNewEventStart(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label>End Time (Closes At)</label>
+                  <input
+                    type="datetime-local"
+                    value={newEventEnd}
+                    onChange={(e) => setNewEventEnd(e.target.value)}
+                    required
+                  />
+                </div>
               </div>
               <div className="field">
                 <label>Location Scope</label>
@@ -833,7 +1071,7 @@ export default function VideoDatingView({
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
-                  Launch Event Now
+                  Verify with AI &amp; Launch Event
                 </button>
               </div>
             </div>

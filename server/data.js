@@ -239,61 +239,68 @@ export const PAID_EMOJI_PACKS = [
   }
 ];
 
+const HOUR = 3600 * 1000;
+const NOW = Date.now();
+
 export const INITIAL_VIDEO_EVENTS = [
   {
     id: 'evt-canada-speed',
-    title: 'Canada-Wide Friday Video Speed Dating',
+    title: 'Canada-Wide Video Speed Dating',
     subtitle: '5-minute face-to-face video rounds matched by your Compatibility Matrix',
-    status: 'LIVE NOW',
-    dateLabel: 'Live Tonight • Drop In Anytime',
-    host: 'DateFinder Concierge',
+    startsAt: new Date(NOW - 30 * 60 * 1000).toISOString(),
+    endsAt: new Date(NOW + 4 * HOUR).toISOString(),
+    host: 'TalkDate Concierge',
     locationScope: 'All Canada',
     ageRange: '22 – 45',
     roundSeconds: 300,
     attendeeSeed: 42,
-    tags: ['Matrix Matched', '5-Min Rounds', 'Face-to-Face'],
+    aiMonitored: true,
+    tags: ['Matrix Matched', '5-Min Rounds', 'AI Monitored'],
     accent: '#e11d48'
   },
   {
     id: 'evt-toronto-mixer',
     title: 'Toronto & GTA Wine & Conversation Mixer',
     subtitle: 'Pour a glass, turn on your camera, and meet locals who love deep conversation',
-    status: 'LIVE NOW',
-    dateLabel: 'Live Now • Open Lobby',
-    host: 'Clara & Marcus (Hosts)',
+    startsAt: new Date(NOW - 15 * 60 * 1000).toISOString(),
+    endsAt: new Date(NOW + 3 * HOUR).toISOString(),
+    host: '@MayaArchTO (Host)',
     locationScope: 'Toronto & Ontario',
     ageRange: '24 – 40',
     roundSeconds: 360,
     attendeeSeed: 28,
-    tags: ['Toronto', 'Deep Talks', 'Local'],
+    aiMonitored: true,
+    tags: ['Toronto', 'Deep Talks', 'AI Monitored'],
     accent: '#9333ea'
   },
   {
     id: 'evt-west-coast-coffee',
     title: 'West Coast Coffee & Outdoors Video Lounge',
     subtitle: 'Meet hikers, creatives, and coffee lovers from Vancouver, Victoria & Calgary',
-    status: 'LIVE NOW',
-    dateLabel: 'Live Now • Casual Drop-In',
-    host: 'DateFinder West',
+    startsAt: new Date(NOW + 1 * HOUR).toISOString(),
+    endsAt: new Date(NOW + 5 * HOUR).toISOString(),
+    host: 'TalkDate West',
     locationScope: 'BC & Alberta',
     ageRange: '23 – 42',
     roundSeconds: 300,
     attendeeSeed: 19,
-    tags: ['Outdoors', 'Coffee Culture', 'West Coast'],
+    aiMonitored: true,
+    tags: ['Outdoors', 'Coffee Culture', 'Scheduled'],
     accent: '#0ea5e9'
   },
   {
     id: 'evt-open-lounge',
-    title: '24/7 Open Face-to-Face Video Dating Room',
-    subtitle: 'Instant live WebRTC video matching — test with a friend in another tab or meet someone new',
-    status: 'ALWAYS OPEN',
-    dateLabel: 'Always Open • Instant Pair',
-    host: 'DateFinder Live',
+    title: 'Open Face-to-Face Video Dating Room',
+    subtitle: 'Instant live video matching — auto-closes at the end of today’s session',
+    startsAt: new Date(NOW - 1 * HOUR).toISOString(),
+    endsAt: new Date(NOW + 6 * HOUR).toISOString(),
+    host: 'TalkDate Live',
     locationScope: 'Global / Canada',
     ageRange: '18 – 65',
     roundSeconds: 420,
     attendeeSeed: 35,
-    tags: ['Instant Video', '24/7', 'All Matches'],
+    aiMonitored: true,
+    tags: ['Instant Video', 'AI Monitored', 'All Matches'],
     accent: '#d97706'
   }
 ];

@@ -25,6 +25,7 @@ import {
 } from './data.js';
 import { calculateMatchPotential, countWords } from './matching.js';
 import { loadDb, saveDb, sanitizePublicUser, sanitizeSelfUser } from './store.js';
+import { moderateText, moderateVideoFrame } from './moderation.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -425,6 +426,11 @@ app.post('/api/messages/:otherUserId', authMiddleware, (req, res) => {
     return res.status(400).json({ error: 'Message text or emoji is required.' });
   }
 
+  const modCheck = moderateText(text, 'Chat');
+  if (!modCheck.allowed) {
+    return res.status(400).json({ error: modCheck.reason });
+  }
+
   const msg = {
     id: `msg-${uuidv4().slice(0, 8)}`,
     from: sender.id,
@@ -548,41 +554,92 @@ app.post('/api/billing/emoji-pack', authMiddleware, (req, res) => {
   res.json({ user: sanitizeSelfUser(user), pack });
 });
 
-// ── Video Dating Events REST ───────────────────────────────────────────────
+// ── Video Dating Events REST & Schedule Enforcement ────────────────────────
+function getEventStatus(evt) {
+  const now = Date.now();
+  const start = evt.startsAt ? new Date(evt.startsAt).getTime() : now - 1000;
+  const end = evt.endsAt ? new Date(evt.endsAt).getTime() : now + 3600000;
+  if (evt.manuallyClosed || now >= end) return 'CLOSED';
+  if (now < start) return 'UPCOMING';
+  return 'LIVE NOW';
+}
+
 app.get('/api/video-events', authMiddleware, (_req, res) => {
   const db = loadDb();
   const events = db.videoEvents.map((evt) => {
     const liveUsers = eventLobbies.get(evt.id)?.size || 0;
+    const status = getEventStatus(evt);
     return {
       ...evt,
-      liveOnline: evt.attendeeSeed + liveUsers,
-      realConnected: liveUsers
+      status,
+      aiMonitored: evt.aiMonitored !== false,
+      liveOnline: status === 'CLOSED' ? 0 : evt.attendeeSeed + liveUsers,
+      realConnected: status === 'CLOSED' ? 0 : liveUsers
     };
   });
-  res.json({ events });
+  res.json({
+    events,
+    aiStats: {
+      monitorActive: true,
+      recentFlags: (db.moderationLogs || []).slice(0, 5)
+    }
+  });
 });
 
 app.post('/api/video-events', authMiddleware, (req, res) => {
-  const { title, subtitle, locationScope = 'All Canada', ageRange = '21 – 45', roundSeconds = 300 } = req.body || {};
+  const {
+    title,
+    subtitle,
+    locationScope = 'All Canada',
+    ageRange = '21 – 45',
+    roundSeconds = 300,
+    startsAt,
+    endsAt
+  } = req.body || {};
+
   if (!title?.trim()) return res.status(400).json({ error: 'Event title is required.' });
+
+  // AI Moderation check on event title & description
+  const titleCheck = moderateText(`${title} ${subtitle || ''}`, 'Video Event');
+  if (!titleCheck.allowed) {
+    const db = loadDb();
+    db.moderationLogs = db.moderationLogs || [];
+    db.moderationLogs.unshift({
+      id: `mod-${uuidv4().slice(0, 8)}`,
+      type: 'event_blocked',
+      screenName: `@${req.user.screenName}`,
+      reason: titleCheck.reason,
+      createdAt: new Date().toISOString()
+    });
+    saveDb(db);
+    return res.status(400).json({ error: titleCheck.reason });
+  }
+
+  const startMs = startsAt ? new Date(startsAt).getTime() : Date.now();
+  const endMs = endsAt ? new Date(endsAt).getTime() : startMs + 2 * 3600 * 1000;
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+    return res.status(400).json({ error: 'Event end time must be after the start time.' });
+  }
+
   const db = loadDb();
   const newEvent = {
     id: `evt-${uuidv4().slice(0, 8)}`,
     title: title.trim(),
     subtitle: subtitle?.trim() || 'Community-hosted face-to-face video dating session',
-    status: 'LIVE NOW',
-    dateLabel: 'Live Now • Community Host',
+    startsAt: new Date(startMs).toISOString(),
+    endsAt: new Date(endMs).toISOString(),
     host: `@${req.user.screenName}`,
     locationScope,
     ageRange,
     roundSeconds: Number(roundSeconds) || 300,
     attendeeSeed: 1,
-    tags: ['Community Hosted', 'Live Video', locationScope],
+    aiMonitored: true,
+    tags: ['Community Hosted', 'AI Monitored', locationScope],
     accent: '#e11d48'
   };
   db.videoEvents.unshift(newEvent);
   saveDb(db);
-  res.status(201).json({ event: newEvent });
+  res.status(201).json({ event: { ...newEvent, status: getEventStatus(newEvent) } });
 });
 
 // Serve built frontend in production
@@ -694,11 +751,80 @@ wss.on('connection', (ws) => {
     if (data.type === 'join_event') {
       cleanupSocketFromEvents(ws);
       const { eventId } = data;
+      const evt = db.videoEvents.find((e) => e.id === eventId);
+      const st = evt ? getEventStatus(evt) : 'CLOSED';
+      if (!evt || st !== 'LIVE NOW') {
+        sendJson(ws, {
+          type: 'event_closed',
+          eventId,
+          reason: st === 'UPCOMING' ? 'This Video Dating Event has not started yet.' : 'This Video Dating Event has ended and is now closed.'
+        });
+        return;
+      }
       ws.currentEventId = eventId;
+      ws.aiStrikes = 0;
       if (!eventLobbies.has(eventId)) eventLobbies.set(eventId, new Set());
       eventLobbies.get(eventId).add(ws);
       broadcastLobbyCount(eventId);
       sendJson(ws, { type: 'joined_event', eventId });
+      return;
+    }
+
+    if (data.type === 'ai_frame_check') {
+      (async () => {
+        const check = await moderateVideoFrame({
+          frameDataUrl: data.frame || '',
+          skinRatio: data.skinRatio,
+          brightness: data.brightness
+        });
+        if (!check.safe) {
+          ws.aiStrikes = (ws.aiStrikes || 0) + 1;
+          db.moderationLogs = db.moderationLogs || [];
+          db.moderationLogs.unshift({
+            id: `mod-${uuidv4().slice(0, 8)}`,
+            type: ws.aiStrikes >= 2 ? 'removed_from_event' : 'warning',
+            screenName: `@${me.screenName}`,
+            reason: check.reason,
+            createdAt: new Date().toISOString()
+          });
+          saveDb(db);
+
+          if (ws.aiStrikes >= 2 || check.severity === 'high') {
+            sendJson(ws, { type: 'ai_removed', reason: check.reason });
+            cleanupSocketFromEvents(ws);
+          } else {
+            sendJson(ws, { type: 'ai_warning', reason: check.reason, strikes: ws.aiStrikes });
+          }
+        }
+      })();
+      return;
+    }
+
+    if (data.type === 'ai_report_partner') {
+      const room = activeRooms.get(data.roomId || ws.currentRoomId);
+      if (!room) return;
+      const otherPeer = room.peers.find((p) => p !== ws);
+      const reason = data.reason || 'Reported by date partner for inappropriate behavior during Video Dating Event.';
+      db.moderationLogs = db.moderationLogs || [];
+      db.moderationLogs.unshift({
+        id: `mod-${uuidv4().slice(0, 8)}`,
+        type: 'partner_safety_flag',
+        screenName: `@${me.screenName}`,
+        reason,
+        createdAt: new Date().toISOString()
+      });
+      saveDb(db);
+      if (otherPeer) {
+        sendJson(otherPeer, {
+          type: 'ai_removed',
+          reason: 'AI Safety Monitor removed you from this room following a safety violation report.'
+        });
+        cleanupSocketFromEvents(otherPeer);
+      }
+      sendJson(ws, {
+        type: 'ai_report_confirmed',
+        reason: 'AI Safety Monitor ended the session and logged the safety report.'
+      });
       return;
     }
 
@@ -828,6 +954,26 @@ wss.on('connection', (ws) => {
     }
   });
 });
+
+// Background scheduler: automatically close any Video Dating Event once its endsAt time is reached
+setInterval(() => {
+  const db = loadDb();
+  for (const evt of db.videoEvents || []) {
+    if (getEventStatus(evt) === 'CLOSED') {
+      const lobby = eventLobbies.get(evt.id);
+      if (lobby && lobby.size > 0) {
+        for (const sock of [...lobby]) {
+          sendJson(sock, {
+            type: 'event_closed',
+            eventId: evt.id,
+            reason: `"${evt.title}" has reached its scheduled closing time and is now closed.`
+          });
+          cleanupSocketFromEvents(sock);
+        }
+      }
+    }
+  }
+}, 15000);
 
 server.listen(PORT, () => {
   console.log(`DateFinder API & WebRTC Signaling Server running on http://localhost:${PORT}`);

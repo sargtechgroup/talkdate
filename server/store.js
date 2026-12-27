@@ -112,6 +112,20 @@ export function loadDb() {
       for (const u of dbCache.users || []) {
         if (migrateUserIfNeeded(u)) migrated = true;
       }
+      // Ensure existing video events have startsAt / endsAt / aiMonitored
+      const now = Date.now();
+      for (const evt of dbCache.videoEvents || []) {
+        if (!evt.startsAt || !evt.endsAt) {
+          evt.startsAt = new Date(now - 30 * 60 * 1000).toISOString();
+          evt.endsAt = new Date(now + 4 * 3600 * 1000).toISOString();
+          evt.aiMonitored = true;
+          migrated = true;
+        }
+      }
+      if (!Array.isArray(dbCache.moderationLogs)) {
+        dbCache.moderationLogs = [];
+        migrated = true;
+      }
       if (migrated) saveDb(dbCache);
       return dbCache;
     } catch {
