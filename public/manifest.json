@@ -1,0 +1,18 @@
+{
+  "name": "TalkDate — Matrix Matching & Live Video Dating",
+  "short_name": "TalkDate",
+  "description": "Find real dates & love with 500-word stories, Compatibility Matrix matching, Paid Emojis, and live face-to-face Video Dating Events.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fdf8f6",
+  "theme_color": "#e11d48",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
