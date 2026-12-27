@@ -709,9 +709,33 @@ function cleanupSocketFromEvents(ws) {
 function broadcastLobbyCount(eventId) {
   const lobby = eventLobbies.get(eventId);
   if (!lobby) return;
+  const db = loadDb();
+  const queue = waitingQueue.get(eventId) || [];
   const count = lobby.size;
+
+  // Build sanitized live participant roster (screenName only — never fullName/email)
+  const seen = new Map();
   for (const sock of lobby) {
-    sendJson(sock, { type: 'lobby_update', eventId, realConnected: count });
+    if (!sock.userId) continue;
+    const u = db.users.find((x) => x.id === sock.userId);
+    if (!u) continue;
+    const status = sock.currentRoomId
+      ? 'in_call'
+      : queue.includes(sock)
+      ? 'waiting'
+      : 'available';
+    const existing = seen.get(u.id);
+    if (!existing || status === 'in_call' || status === 'waiting') {
+      seen.set(u.id, {
+        ...sanitizePublicUser(u),
+        roomStatus: status
+      });
+    }
+  }
+  const roster = Array.from(seen.values());
+
+  for (const sock of lobby) {
+    sendJson(sock, { type: 'lobby_update', eventId, realConnected: count, roster });
   }
 }
 
@@ -883,9 +907,11 @@ wss.on('connection', (ws) => {
           partner: sanitizePublicUser(partnerUser || me),
           matchPotential: matchForB
         });
+        broadcastLobbyCount(eventId);
       } else {
         queue.push(ws);
         sendJson(ws, { type: 'waiting_for_partner', eventId });
+        broadcastLobbyCount(eventId);
       }
       return;
     }

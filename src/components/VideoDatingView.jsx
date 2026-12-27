@@ -180,6 +180,7 @@ export default function VideoDatingView({
   const [sparkSent, setSparkSent] = useState(false);
   const [mutualSpark, setMutualSpark] = useState(false);
   const [aiWarning, setAiWarning] = useState('');
+  const [roomRoster, setRoomRoster] = useState([]);
 
   // Host custom event modal (with From → To schedule)
   const [showHostModal, setShowHostModal] = useState(false);
@@ -479,6 +480,13 @@ export default function VideoDatingView({
   useEffect(() => {
     if (!subscribeWs) return;
     const unsubscribe = subscribeWs((msg) => {
+      if (msg.type === 'lobby_update') {
+        if (Array.isArray(msg.roster)) {
+          setRoomRoster(msg.roster);
+        }
+        return;
+      }
+
       if (msg.type === 'video_frame') {
         if (msg.frame) {
           setRemoteRelayFrame(msg.frame);
@@ -617,6 +625,7 @@ export default function VideoDatingView({
     setPartner(null);
     setRoomId(null);
     setAiWarning('');
+    setRoomRoster([]);
     setRoomState('idle');
     loadEvents();
   }
@@ -754,6 +763,68 @@ export default function VideoDatingView({
               <PhoneOff size={15} /> Leave Event
             </button>
           </div>
+        </div>
+
+        {/* Live Users in This Room */}
+        <div className="card" style={{ padding: '14px 18px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: '0.92rem' }}>
+              <Users size={16} color="#e11d48" /> People Currently in This Event Room ({roomRoster.length})
+            </div>
+            <span style={{ fontSize: '0.78rem', color: 'var(--text-soft)' }}>Live updates as members join</span>
+          </div>
+          {roomRoster.length === 0 ? (
+            <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Connecting to room roster...</div>
+          ) : (
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              {roomRoster.map((member) => {
+                const isMe = member.id === user.id;
+                const statusLabel =
+                  member.roomStatus === 'in_call'
+                    ? 'On Video Date'
+                    : member.roomStatus === 'waiting'
+                    ? 'Waiting for Match'
+                    : 'In Lobby';
+                const statusBadge =
+                  member.roomStatus === 'in_call'
+                    ? 'badge-rose'
+                    : member.roomStatus === 'waiting'
+                    ? 'badge-gold'
+                    : 'badge-emerald';
+                return (
+                  <div
+                    key={member.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      padding: '8px 12px',
+                      borderRadius: 14,
+                      background: isMe ? '#fff1f2' : 'var(--bg-subtle)',
+                      border: isMe ? '1.5px solid #fecdd3' : '1px solid var(--border)'
+                    }}
+                  >
+                    <img
+                      src={member.photos?.[0] || 'https://images.unsplash.com/photo-1511367461989-f85a21fda167?auto=format&fit=crop&w=120&q=80'}
+                      alt={member.screenName}
+                      style={{ width: 34, height: 34, borderRadius: '50%', objectFit: 'cover' }}
+                    />
+                    <div>
+                      <div style={{ fontSize: '0.84rem', fontWeight: 700, lineHeight: 1.2 }}>
+                        @{member.screenName} {isMe ? '(You)' : ''}
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-soft)' }}>
+                        {member.age} • {member.location}
+                      </div>
+                    </div>
+                    <span className={`badge ${statusBadge}`} style={{ fontSize: '0.68rem' }}>
+                      {statusLabel}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {aiWarning && (
