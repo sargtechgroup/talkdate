@@ -6,7 +6,13 @@ import { SEED_USERS, INITIAL_VIDEO_EVENTS } from './data.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DB_PATH = path.join(__dirname, 'db.json');
+const DATA_DIR = process.env.WEBSITE_INSTANCE_ID
+  ? '/home/data/talkdate'
+  : __dirname;
+if (!fs.existsSync(DATA_DIR)) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+const DB_PATH = path.join(DATA_DIR, 'db.json');
 
 function createInitialDb() {
   const demoHash = bcrypt.hashSync('demo1234', 8);
