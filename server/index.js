@@ -1828,6 +1828,18 @@ app.get('/community-guidelines', (_req, res) => res.send(renderLegalDocHtml(LEGA
 // Serve built frontend in production
 const distPath = path.join(__dirname, '..', 'dist');
 if (fs.existsSync(distPath)) {
+  app.get('/downloads/TalkDate-Android.apk', (_req, res) => {
+    const apkPath = path.join(distPath, 'downloads', 'TalkDate-Android.apk');
+    if (!fs.existsSync(apkPath)) {
+      return res
+        .status(404)
+        .send('TalkDate-Android.apk is currently building. Please refresh in a few minutes or install via Chrome Menu -> Install App.');
+    }
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', 'attachment; filename="TalkDate-Android.apk"');
+    res.sendFile(apkPath);
+  });
+
   app.use(express.static(distPath));
   app.get('*', (_req, res) => {
     res.sendFile(path.join(distPath, 'index.html'));

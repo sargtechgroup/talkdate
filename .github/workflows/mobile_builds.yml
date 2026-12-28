@@ -43,9 +43,10 @@ jobs:
       - name: Build Android APK & Play Store AAB
         working-directory: android
         run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           sed -i 's/\r$//' gradlew
           chmod +x gradlew
-          ./gradlew assembleDebug bundleRelease
+          ./gradlew assembleDebug bundleRelease --no-daemon
           cp app/build/outputs/apk/debug/*.apk ../TalkDate-Android.apk
           cp app/build/outputs/bundle/release/*.aab ../TalkDate-PlayStore.aab
 

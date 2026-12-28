@@ -40,11 +40,13 @@ jobs:
         run: |
           npx cap copy android
           mkdir -p dist/downloads
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           cd android
           sed -i 's/\r$//' gradlew
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/*.apk ../dist/downloads/TalkDate-Android.apk
+          ls -lh ../dist/downloads/TalkDate-Android.apk
 
       - name: Prune dev dependencies & package for Azure Web App
         run: |
