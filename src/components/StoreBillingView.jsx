@@ -1,13 +1,20 @@
 import React, { useState } from 'react';
-import { CreditCard, CheckCircle2, Crown, Sparkles, Receipt, Coins } from 'lucide-react';
+import { CreditCard, CheckCircle2, Crown, Sparkles, Receipt, Coins, Printer, X } from 'lucide-react';
 import { apiRequest } from '../api.js';
 
 export default function StoreBillingView({ user, config, onUserUpdate, showToast }) {
   const [busyId, setBusyId] = useState(null);
+  const [selectedReceipt, setSelectedReceipt] = useState(null);
   const ownedPacks = new Set(user.ownedEmojiPacks || []);
   const subActive = Boolean(user.subscription?.active);
-  const subTokens = config?.subscriptionPriceTokens || 150;
   const tokenBalance = user.tokenBalance ?? 0;
+
+  const plans = config?.membershipPlans || [
+    { id: 'plan-1m', months: 1, name: '1-Month Pass', priceCad: 15, priceTokens: 150, badge: 'Flexible' },
+    { id: 'plan-3m', months: 3, name: '3-Month Plan', priceCad: 40, priceTokens: 400, badge: 'Save $5 CAD' },
+    { id: 'plan-6m', months: 6, name: '6-Month Plan', priceCad: 75, priceTokens: 750, badge: 'Most Popular • Save $15' },
+    { id: 'plan-12m', months: 12, name: '12-Month Annual VIP', priceCad: 140, priceTokens: 1400, badge: 'Best Value • Save $40' }
+  ];
 
   async function handleBuyTokens(bundle) {
     setBusyId(bundle.id);
@@ -25,18 +32,18 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
     }
   }
 
-  async function handleSubscribe(payWith = 'cad') {
-    setBusyId(`sub-${payWith}`);
+  async function handleSubscribe(plan, payWith = 'cad') {
+    setBusyId(`${plan.id}-${payWith}`);
     try {
       const res = await apiRequest('/api/billing/subscribe', {
         method: 'POST',
-        body: JSON.stringify({ payWith })
+        body: JSON.stringify({ planId: plan.id, payWith })
       });
       onUserUpdate(res.user);
       showToast(
         payWith === 'tokens'
-          ? `Membership activated using ${subTokens} Tokens!`
-          : 'DateFinder $15.00 CAD/month Membership activated!'
+          ? `${plan.name} activated using ${plan.priceTokens} Tokens!`
+          : `${plan.name} ($${plan.priceCad.toFixed(2)} CAD) activated! Receipt saved.`
       );
     } catch (err) {
       showToast(err.message);
@@ -50,7 +57,7 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
     try {
       const res = await apiRequest('/api/billing/cancel', { method: 'POST' });
       onUserUpdate(res.user);
-      showToast('Monthly subscription cancelled.');
+      showToast('Membership auto-renew cancelled.');
     } catch (err) {
       showToast(err.message);
     } finally {
@@ -83,9 +90,9 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
       {/* Header + Token Wallet Banner */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
         <div>
-          <h2 style={{ fontSize: '1.9rem' }}>Tokens, Membership &amp; Paid Emojis</h2>
+          <h2 style={{ fontSize: '1.9rem' }}>Membership Plans, Tokens &amp; Receipts</h2>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem' }}>
-            Buy DateFinder Tokens in CAD and spend them on your monthly membership or Paid Emoji Packs.
+            Choose 1, 3, 6, or 12-month plans in CAD or TalkDate Tokens, unlock Paid Emojis, and print receipts anytime.
           </p>
         </div>
         <div
@@ -111,11 +118,82 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
         </div>
       </div>
 
+      {/* 1 / 3 / 6 / 12-Month Membership Plans */}
+      <div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <CreditCard size={22} color="#e11d48" />
+            <h3 style={{ fontSize: '1.5rem' }}>All-Access Membership (1 / 3 / 6 / 12 Months)</h3>
+          </div>
+          {subActive && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span className="badge badge-emerald">
+                Active: {user.subscription?.plan}
+                {user.subscription?.renewDate
+                  ? ` • Until ${new Date(user.subscription.renewDate).toLocaleDateString()}`
+                  : ''}
+              </span>
+              <button className="btn btn-secondary btn-sm" onClick={handleCancel} disabled={busyId === 'cancel'}>
+                Cancel Plan
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(245px, 1fr))', gap: 16 }}>
+          {plans.map((plan) => (
+            <div
+              key={plan.id}
+              className="card"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+                background: plan.months === 6 ? 'linear-gradient(135deg, #fff1f2, #ffffff)' : '#ffffff',
+                borderColor: plan.months === 6 ? '#fda4af' : 'var(--border)'
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className={`badge ${plan.months >= 6 ? 'badge-rose' : 'badge-gold'}`}>{plan.badge}</span>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-soft)', fontWeight: 700 }}>
+                  ${(plan.priceCad / plan.months).toFixed(2)}/mo
+                </span>
+              </div>
+              <h4 style={{ fontSize: '1.2rem' }}>{plan.name}</h4>
+              <div style={{ fontSize: '1.7rem', fontWeight: 800, color: '#be123c' }}>
+                ${plan.priceCad.toFixed(2)} <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>CAD</span>
+              </div>
+              <div style={{ fontSize: '0.82rem', color: '#b45309', fontWeight: 700 }}>
+                or 🪙 {plan.priceTokens} Tokens
+              </div>
+              <div style={{ display: 'flex', gap: 8, marginTop: 'auto', paddingTop: 6 }}>
+                <button
+                  className="btn btn-gold btn-sm"
+                  style={{ flex: 1 }}
+                  disabled={busyId === `${plan.id}-tokens`}
+                  onClick={() => handleSubscribe(plan, 'tokens')}
+                >
+                  {plan.priceTokens} 🪙
+                </button>
+                <button
+                  className="btn btn-primary btn-sm"
+                  style={{ flex: 1 }}
+                  disabled={busyId === `${plan.id}-cad`}
+                  onClick={() => handleSubscribe(plan, 'cad')}
+                >
+                  ${plan.priceCad} CAD
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* Buy Tokens Section */}
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
           <Coins size={22} color="#d97706" />
-          <h3 style={{ fontSize: '1.5rem' }}>Buy DateFinder Tokens (CAD)</h3>
+          <h3 style={{ fontSize: '1.5rem' }}>Buy TalkDate Tokens (CAD)</h3>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 16 }}>
           {(config?.tokenBundles || []).map((bundle) => (
@@ -141,83 +219,6 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
               </button>
             </div>
           ))}
-        </div>
-      </div>
-
-      {/* $15 CAD / Month OR 150 Tokens Membership */}
-      <div
-        className="card"
-        style={{
-          background: 'linear-gradient(135deg, #fff1f2, #fef3c7 90%)',
-          borderColor: '#fecdd3',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 20,
-          flexWrap: 'wrap'
-        }}
-      >
-        <div style={{ maxWidth: 600 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
-            <span className={`badge ${subActive ? 'badge-emerald' : 'badge-rose'}`}>
-              {subActive ? 'ACTIVE MEMBERSHIP' : 'INACTIVE'}
-            </span>
-            <span className="badge badge-gold">$15.00 CAD / mo OR {subTokens} Tokens</span>
-          </div>
-          <h3 style={{ fontSize: '1.55rem', marginBottom: 8 }}>DateFinder All-Access Plan</h3>
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem', marginBottom: 12 }}>
-            Full Compatibility Matrix Match Potential %, unlimited 1-on-1 chat, and live Face-to-Face Video Dating Events.
-          </p>
-          <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: '0.84rem', color: 'var(--text)' }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              <CheckCircle2 size={15} color="#059669" /> Matrix Matching
-            </span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              <CheckCircle2 size={15} color="#059669" /> Live Video Dating Events
-            </span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              <CheckCircle2 size={15} color="#059669" /> Unlimited Messaging
-            </span>
-          </div>
-        </div>
-
-        <div style={{ textAlign: 'right' }}>
-          <div style={{ fontSize: '1.9rem', fontWeight: 800, color: '#b45309' }}>
-            $15.00 CAD <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>or {subTokens} Tokens</span>
-          </div>
-          <div style={{ marginTop: 12, display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-            {subActive ? (
-              <>
-                <button
-                  className="btn btn-gold btn-sm"
-                  onClick={() => handleSubscribe('tokens')}
-                  disabled={busyId === 'sub-tokens'}
-                >
-                  <Coins size={15} /> Extend 1 Mo ({subTokens} Tokens)
-                </button>
-                <button className="btn btn-secondary btn-sm" onClick={handleCancel} disabled={busyId === 'cancel'}>
-                  Cancel Auto-Renew
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  className="btn btn-gold"
-                  onClick={() => handleSubscribe('tokens')}
-                  disabled={busyId === 'sub-tokens'}
-                >
-                  <Coins size={16} /> Pay {subTokens} Tokens
-                </button>
-                <button
-                  className="btn btn-primary"
-                  onClick={() => handleSubscribe('cad')}
-                  disabled={busyId === 'sub-cad'}
-                >
-                  <CreditCard size={16} /> Pay $15.00 CAD/mo
-                </button>
-              </>
-            )}
-          </div>
         </div>
       </div>
 
@@ -278,7 +279,7 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
                 <div style={{ marginTop: 'auto', display: 'flex', gap: 8 }}>
                   {owned ? (
                     <div className="badge badge-emerald" style={{ width: '100%', justifyContent: 'center', padding: 10 }}>
-                      <CheckCircle2 size={15} /> Owned &amp; Ready in Chat &amp; Video Dates
+                      <CheckCircle2 size={15} /> Owned &amp; Ready
                     </div>
                   ) : (
                     <>
@@ -307,14 +308,14 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
         </div>
       </div>
 
-      {/* Billing & Token History */}
+      {/* Billing & Printable Receipts */}
       <div className="card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
           <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Receipt size={18} color="#e11d48" /> Private Billing &amp; Token History
+            <Receipt size={18} color="#e11d48" /> Private Billing &amp; Official Receipts
           </h3>
           <span style={{ fontSize: '0.78rem', color: 'var(--text-soft)' }}>
-            Billed to private legal name: <strong>{user.fullName}</strong> (never visible to other users)
+            Billed to private legal name: <strong>{user.fullName}</strong> (never shown publicly)
           </span>
         </div>
         {(user.billingHistory || []).length === 0 ? (
@@ -328,32 +329,101 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  padding: '10px 12px',
-                  borderRadius: 10,
+                  padding: '10px 14px',
+                  borderRadius: 12,
                   background: 'var(--bg-subtle)',
                   border: '1px solid var(--border)',
-                  fontSize: '0.88rem'
+                  fontSize: '0.88rem',
+                  gap: 12,
+                  flexWrap: 'wrap'
                 }}
               >
                 <div>
                   <strong>{inv.item}</strong>
                   <div style={{ fontSize: '0.76rem', color: 'var(--text-soft)' }}>
-                    {new Date(inv.date).toLocaleDateString()} • Receipt #{inv.id}
+                    {new Date(inv.date).toLocaleString()} • Receipt #{inv.id} • {inv.paymentMethod || 'Card (CAD)'}
                   </div>
                 </div>
-                <div style={{ textAlign: 'right' }}>
-                  <strong>
-                    {inv.tokensUsed > 0
-                      ? `${inv.tokensUsed} Tokens`
-                      : `$${Number(inv.amountCad).toFixed(2)} CAD`}
-                  </strong>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--emerald)' }}>{inv.status}</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <div style={{ textAlign: 'right' }}>
+                    <strong>
+                      {inv.tokensUsed > 0
+                        ? `${inv.tokensUsed} Tokens`
+                        : `$${Number(inv.amountCad).toFixed(2)} CAD`}
+                    </strong>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--emerald)' }}>{inv.status}</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setSelectedReceipt(inv)}
+                  >
+                    <Printer size={13} /> Receipt
+                  </button>
                 </div>
               </div>
             ))}
           </div>
         )}
       </div>
+
+      {/* Printable Official Receipt Modal */}
+      {selectedReceipt && (
+        <div className="modal-backdrop" onClick={() => setSelectedReceipt(null)}>
+          <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <div>
+                <h3 style={{ fontSize: '1.4rem' }}>TalkDate Official Receipt</h3>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-soft)' }}>Receipt #{selectedReceipt.id}</div>
+              </div>
+              <button className="btn btn-secondary btn-sm" onClick={() => setSelectedReceipt(null)}>
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="soft-panel" style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: '0.88rem', marginBottom: 18 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Billed To (Private):</span>
+                <strong>{user.fullName}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Account Screen Name:</span>
+                <strong>@{user.screenName}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Date:</span>
+                <strong>{new Date(selectedReceipt.date).toLocaleString()}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Item:</span>
+                <strong>{selectedReceipt.item}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Payment Method:</span>
+                <strong>{selectedReceipt.paymentMethod || 'Card (CAD)'}</strong>
+              </div>
+              <hr style={{ border: 'none', borderTop: '1px solid var(--border)', margin: '4px 0' }} />
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.08rem' }}>
+                <strong>Total Paid:</strong>
+                <strong style={{ color: '#059669' }}>
+                  {selectedReceipt.tokensUsed > 0
+                    ? `${selectedReceipt.tokensUsed} Tokens`
+                    : `$${Number(selectedReceipt.amountCad).toFixed(2)} CAD`}
+                </strong>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setSelectedReceipt(null)}>
+                Close
+              </button>
+              <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => window.print()}>
+                <Printer size={15} /> Print / Save PDF
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

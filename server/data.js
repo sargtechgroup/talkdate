@@ -1,6 +1,45 @@
 export const SUBSCRIPTION_PRICE_CAD = 15.0;
 export const SUBSCRIPTION_PRICE_TOKENS = 150;
 
+export const MEMBERSHIP_PLANS = [
+  {
+    id: 'plan-1m',
+    months: 1,
+    name: '1-Month Pass',
+    priceCad: 15.0,
+    priceTokens: 150,
+    badge: 'Flexible',
+    savings: ''
+  },
+  {
+    id: 'plan-3m',
+    months: 3,
+    name: '3-Month Plan',
+    priceCad: 40.0,
+    priceTokens: 400,
+    badge: 'Save $5 CAD',
+    savings: 'Save $5.00 CAD'
+  },
+  {
+    id: 'plan-6m',
+    months: 6,
+    name: '6-Month Plan',
+    priceCad: 75.0,
+    priceTokens: 750,
+    badge: 'Most Popular • Save $15',
+    savings: 'Save $15.00 CAD'
+  },
+  {
+    id: 'plan-12m',
+    months: 12,
+    name: '12-Month Annual VIP',
+    priceCad: 140.0,
+    priceTokens: 1400,
+    badge: 'Best Value • Save $40',
+    savings: 'Save $40.00 CAD'
+  }
+];
+
 export const TOKEN_BUNDLES = [
   {
     id: 'tokens-50',

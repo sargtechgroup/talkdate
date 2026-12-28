@@ -8,7 +8,8 @@ import {
   User,
   LogOut,
   Bell,
-  ShieldCheck
+  ShieldCheck,
+  LifeBuoy
 } from 'lucide-react';
 import { apiRequest, getToken, setToken, getWsUrl } from './api.js';
 import { enablePushNotifications } from './push.js';
@@ -18,6 +19,7 @@ import VideoDatingView from './components/VideoDatingView.jsx';
 import ChatView from './components/ChatView.jsx';
 import StoreBillingView from './components/StoreBillingView.jsx';
 import ProfileView from './components/ProfileView.jsx';
+import SupportView from './components/SupportView.jsx';
 import AdminView from './components/AdminView.jsx';
 
 export default function App() {
@@ -229,8 +231,9 @@ export default function App() {
     { id: 'discover', label: 'Discover Matches', icon: Compass },
     { id: 'video', label: 'Video Dating Events', icon: Video, live: true },
     { id: 'chat', label: 'Messages', icon: MessageCircle },
-    { id: 'store', label: 'Tokens, $15 Plan & Emojis', icon: Crown },
+    { id: 'store', label: 'Plans, Tokens & Receipts', icon: Crown },
     { id: 'profile', label: 'My Profile & Matrix', icon: User },
+    { id: 'support', label: 'Report Issue / Dispute', icon: LifeBuoy },
     ...(user.isAdmin ? [{ id: 'admin', label: 'Admin Dashboard', icon: ShieldCheck }] : [])
   ];
 
@@ -393,6 +396,7 @@ export default function App() {
               showToast={showToast}
             />
           )}
+          {tab === 'support' && <SupportView user={user} showToast={showToast} />}
           {tab === 'admin' && user.isAdmin && <AdminView showToast={showToast} />}
         </main>
       </div>

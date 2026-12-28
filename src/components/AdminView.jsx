@@ -8,14 +8,23 @@ import {
   Database,
   Ban,
   CheckCircle2,
-  RefreshCw
+  RefreshCw,
+  Video,
+  Globe,
+  Scale,
+  FileWarning,
+  Gift
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
 
 export default function AdminView({ showToast }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState(null);
+  const [section, setSection] = useState('profits'); // profits | members | rooms | moderation | issues
+  const [flagFilter, setFlagFilter] = useState('ALL');
+  const [grantUser, setGrantUser] = useState(null);
+  const [grantTokens, setGrantTokens] = useState(100);
+  const [grantPlanId, setGrantPlanId] = useState('');
 
   async function loadOverview() {
     setLoading(true);
@@ -34,217 +43,565 @@ export default function AdminView({ showToast }) {
   }, []);
 
   async function toggleSuspend(member) {
-    setBusyId(member.id);
     try {
       await apiRequest(`/api/admin/users/${member.id}/suspend`, {
         method: 'POST',
         body: JSON.stringify({ suspended: !member.suspended })
       });
-      showToast(
-        !member.suspended
-          ? `Suspended @${member.screenName} (${member.fullName})`
-          : `Restored @${member.screenName}`
-      );
+      showToast(!member.suspended ? `Suspended @${member.screenName}` : `Restored @${member.screenName}`);
       loadOverview();
     } catch (err) {
       showToast(err.message);
-    } finally {
-      setBusyId(null);
+    }
+  }
+
+  async function handleIpBan(ip, banned = true) {
+    try {
+      await apiRequest('/api/admin/ip-ban', {
+        method: 'POST',
+        body: JSON.stringify({ ip, banned, reason: 'Suspended by Site Admin' })
+      });
+      showToast(banned ? `IP ${ip} banned!` : `IP ${ip} unbanned.`);
+      loadOverview();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleGrantSubmit(e) {
+    e.preventDefault();
+    if (!grantUser) return;
+    try {
+      await apiRequest(`/api/admin/users/${grantUser.id}/grant`, {
+        method: 'POST',
+        body: JSON.stringify({ addTokens: Number(grantTokens) || 0, grantPlanId })
+      });
+      showToast(`Updated tokens/plan for @${grantUser.screenName}!`);
+      setGrantUser(null);
+      setGrantPlanId('');
+      loadOverview();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleToggleRoom(evt) {
+    const closing = evt.status !== 'CLOSED';
+    try {
+      await apiRequest(`/api/admin/events/${evt.id}/close`, {
+        method: 'POST',
+        body: JSON.stringify({ closed: closing })
+      });
+      showToast(closing ? `Closed room "${evt.title}"` : `Reopened "${evt.title}"`);
+      loadOverview();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleIssueStatus(issueId, status) {
+    try {
+      await apiRequest(`/api/admin/issues/${issueId}/status`, {
+        method: 'POST',
+        body: JSON.stringify({ status, adminNote: `Marked ${status} by Site Admin` })
+      });
+      showToast(`Issue marked ${status}.`);
+      loadOverview();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleDisputeResolve(disputeId, decision) {
+    try {
+      await apiRequest(`/api/admin/disputes/${disputeId}/resolve`, {
+        method: 'POST',
+        body: JSON.stringify({ decision, adminNote: `Dispute ${decision} by Site Admin` })
+      });
+      showToast(decision === 'Approved' ? 'Dispute approved & user/IP restored!' : 'Dispute denied.');
+      loadOverview();
+    } catch (err) {
+      showToast(err.message);
     }
   }
 
   if (loading && !data) {
     return (
       <div className="card" style={{ textAlign: 'center', padding: 48, color: 'var(--text-muted)' }}>
-        Loading Private Admin Dashboard...
+        Loading Private Admin Command Center...
       </div>
     );
   }
-
   if (!data) return null;
 
-  const { stats, members, moderationLogs, billingLedger, storageMode } = data;
+  const {
+    stats,
+    members,
+    events = [],
+    flaggedMessages = [],
+    issues = [],
+    disputes = [],
+    bannedIps = [],
+    videoRecordings = [],
+    monthlyProfits = [],
+    profitPerUser = [],
+    profitPerEmojiPack = [],
+    storageMode
+  } = data;
+
+  const filteredFlags =
+    flagFilter === 'ALL'
+      ? flaggedMessages
+      : flaggedMessages.filter((f) => f.category === flagFilter);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-            <span className="badge badge-rose">PRIVATE SITE ADMIN ONLY</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
+            <span className="badge badge-rose">PRIVATE SITE ADMIN COMMAND CENTER</span>
             <span className={`badge ${storageMode === 'azure-cosmos-mongodb' ? 'badge-emerald' : 'badge-gold'}`}>
               <Database size={12} />{' '}
               {storageMode === 'azure-cosmos-mongodb' ? 'Azure Cosmos DB (MongoDB)' : 'Local JSON Fallback'}
             </span>
           </div>
-          <h2 style={{ fontSize: '1.9rem' }}>TalkDate Admin Dashboard</h2>
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-            Private legal names, CAD &amp; Token revenue, AI Safety Monitor logs, and account moderation.
-          </p>
+          <h2 style={{ fontSize: '1.9rem' }}>TalkDate Administration</h2>
         </div>
         <button className="btn btn-secondary btn-sm" onClick={loadOverview}>
-          <RefreshCw size={14} /> Refresh Data
+          <RefreshCw size={14} /> Refresh
         </button>
       </div>
 
-      {/* KPI Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 16 }}>
-        <div className="card" style={{ padding: 18 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-soft)', fontSize: '0.8rem', fontWeight: 700 }}>
-            TOTAL MEMBERS <Users size={16} color="#e11d48" />
-          </div>
-          <div style={{ fontSize: '1.85rem', fontWeight: 800, marginTop: 6 }}>{stats.totalMembers}</div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-            {stats.activeSubscribers} active $15 CAD plans • {stats.suspendedMembers} suspended
-          </div>
+      {/* KPI Row */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 14 }}>
+        <div className="card" style={{ padding: 16 }}>
+          <div style={{ fontSize: '0.76rem', color: 'var(--text-soft)', fontWeight: 700 }}>TOTAL REVENUE</div>
+          <div style={{ fontSize: '1.65rem', fontWeight: 800, color: '#059669' }}>${stats.totalRevenueCad.toFixed(2)}</div>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>CAD • {stats.totalTokensSpent} tokens spent</div>
         </div>
-
-        <div className="card" style={{ padding: 18 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-soft)', fontSize: '0.8rem', fontWeight: 700 }}>
-            CAD REVENUE <DollarSign size={16} color="#059669" />
-          </div>
-          <div style={{ fontSize: '1.85rem', fontWeight: 800, marginTop: 6, color: '#059669' }}>
-            ${stats.totalRevenueCad.toFixed(2)}
-          </div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>Memberships, Tokens &amp; Emojis</div>
+        <div className="card" style={{ padding: 16 }}>
+          <div style={{ fontSize: '0.76rem', color: 'var(--text-soft)', fontWeight: 700 }}>MEMBERS</div>
+          <div style={{ fontSize: '1.65rem', fontWeight: 800 }}>{stats.totalMembers}</div>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{stats.activeSubscribers} active • {stats.suspendedMembers} banned</div>
         </div>
-
-        <div className="card" style={{ padding: 18 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-soft)', fontSize: '0.8rem', fontWeight: 700 }}>
-            TOKENS ECOSYSTEM <Coins size={16} color="#d97706" />
-          </div>
-          <div style={{ fontSize: '1.85rem', fontWeight: 800, marginTop: 6, color: '#b45309' }}>
-            {stats.totalTokensInWallets}
-          </div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-            In wallets • {stats.totalTokensSpent} spent
-          </div>
+        <div className="card" style={{ padding: 16 }}>
+          <div style={{ fontSize: '0.76rem', color: 'var(--text-soft)', fontWeight: 700 }}>BANNED IPs</div>
+          <div style={{ fontSize: '1.65rem', fontWeight: 800, color: '#be123c' }}>{stats.bannedIpCount}</div>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{stats.totalAiFlags} AI flags logged</div>
         </div>
-
-        <div className="card" style={{ padding: 18 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-soft)', fontSize: '0.8rem', fontWeight: 700 }}>
-            AI SAFETY LOGS <ShieldAlert size={16} color="#e11d48" />
+        <div className="card" style={{ padding: 16 }}>
+          <div style={{ fontSize: '0.76rem', color: 'var(--text-soft)', fontWeight: 700 }}>ISSUES &amp; DISPUTES</div>
+          <div style={{ fontSize: '1.65rem', fontWeight: 800, color: '#d97706' }}>
+            {stats.openIssues} / {stats.pendingDisputes}
           </div>
-          <div style={{ fontSize: '1.85rem', fontWeight: 800, marginTop: 6 }}>{stats.totalAiFlags}</div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>Automated &amp; reported flags</div>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Open issues / Pending disputes</div>
         </div>
       </div>
 
-      {/* Private Members Table */}
-      <div className="card" style={{ overflowX: 'auto' }}>
-        <h3 style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
-          <ShieldCheck size={18} color="#e11d48" /> Members Directory (Private Legal Names — Admin Only)
-        </h3>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
-          <thead>
-            <tr style={{ textAlign: 'left', borderBottom: '1.5px solid var(--border)', color: 'var(--text-soft)' }}>
-              <th style={{ padding: '10px 8px' }}>Screen Name</th>
-              <th style={{ padding: '10px 8px' }}>Legal Full Name (Private)</th>
-              <th style={{ padding: '10px 8px' }}>Email</th>
-              <th style={{ padding: '10px 8px' }}>Location</th>
-              <th style={{ padding: '10px 8px' }}>Plan &amp; Tokens</th>
-              <th style={{ padding: '10px 8px' }}>Status</th>
-              <th style={{ padding: '10px 8px', textAlign: 'right' }}>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {members.map((m) => (
-              <tr key={m.id} style={{ borderBottom: '1px solid var(--border)' }}>
-                <td style={{ padding: '10px 8px', fontWeight: 700 }}>@{m.screenName}</td>
-                <td style={{ padding: '10px 8px', color: '#be123c', fontWeight: 600 }}>{m.fullName}</td>
-                <td style={{ padding: '10px 8px', color: 'var(--text-muted)' }}>{m.email}</td>
-                <td style={{ padding: '10px 8px' }}>{m.location}</td>
-                <td style={{ padding: '10px 8px' }}>
-                  <span className={`badge ${m.subscriptionActive ? 'badge-emerald' : 'badge-gold'}`} style={{ marginRight: 6 }}>
-                    {m.subscriptionActive ? '$15 Active' : 'Free'}
-                  </span>
-                  <strong>{m.tokenBalance} 🪙</strong>
-                </td>
-                <td style={{ padding: '10px 8px' }}>
-                  <span className={`badge ${m.suspended ? 'badge-rose' : 'badge-emerald'}`}>
-                    {m.suspended ? 'Suspended' : 'Active'}
-                  </span>
-                </td>
-                <td style={{ padding: '10px 8px', textAlign: 'right' }}>
-                  <button
-                    className={`btn btn-sm ${m.suspended ? 'btn-secondary' : 'btn-primary'}`}
-                    disabled={busyId === m.id}
-                    onClick={() => toggleSuspend(m)}
-                  >
-                    {m.suspended ? (
-                      <>
-                        <CheckCircle2 size={13} /> Restore
-                      </>
-                    ) : (
-                      <>
-                        <Ban size={13} /> Suspend
-                      </>
-                    )}
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {/* Sub-Navigation Tabs */}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {[
+          { id: 'profits', label: 'Profits & Analytics', icon: DollarSign },
+          { id: 'members', label: `Members & Grants (${members.length})`, icon: Users },
+          { id: 'rooms', label: `Rooms & 7-Day Video (${videoRecordings.length})`, icon: Video },
+          { id: 'moderation', label: `Bad Messages & IP Bans (${flaggedMessages.length})`, icon: ShieldAlert },
+          { id: 'issues', label: `Issues & Disputes (${issues.length + disputes.length})`, icon: Scale }
+        ].map((t) => {
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.id}
+              className={`btn btn-sm ${section === t.id ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setSection(t.id)}
+            >
+              <Icon size={14} /> {t.label}
+            </button>
+          );
+        })}
       </div>
 
-      {/* AI Safety Monitor Logs & Billing Ledger */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 20 }}>
-        <div className="card">
-          <h3 style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <ShieldAlert size={18} color="#e11d48" /> AI Safety Monitor Logs
-          </h3>
-          {moderationLogs.length === 0 ? (
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-              No safety violations logged yet. All events &amp; chats are clean.
-            </p>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 300, overflowY: 'auto' }}>
-              {moderationLogs.map((log) => (
-                <div key={log.id} className="soft-panel" style={{ fontSize: '0.83rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                    <strong>{log.screenName}</strong>
-                    <span className="badge badge-rose">{log.type}</span>
-                  </div>
-                  <div style={{ color: 'var(--text-muted)' }}>{log.reason}</div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-soft)', marginTop: 4 }}>
-                    {new Date(log.createdAt).toLocaleString()}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+      {/* 1. PROFITS & ANALYTICS */}
+      {section === 'profits' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <div className="card" style={{ overflowX: 'auto' }}>
+            <h3 style={{ marginBottom: 12 }}>Monthly Total Profits (CAD)</h3>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
+              <thead>
+                <tr style={{ textAlign: 'left', borderBottom: '1.5px solid var(--border)', color: 'var(--text-soft)' }}>
+                  <th style={{ padding: 8 }}>Month</th>
+                  <th style={{ padding: 8 }}>Memberships</th>
+                  <th style={{ padding: 8 }}>Token Sales</th>
+                  <th style={{ padding: 8 }}>Paid Emojis</th>
+                  <th style={{ padding: 8 }}>Tokens Spent</th>
+                  <th style={{ padding: 8 }}>Total CAD Profit</th>
+                </tr>
+              </thead>
+              <tbody>
+                {monthlyProfits.map((m) => (
+                  <tr key={m.month} style={{ borderBottom: '1px solid var(--border)' }}>
+                    <td style={{ padding: 8, fontWeight: 700 }}>{m.month}</td>
+                    <td style={{ padding: 8 }}>${m.membershipCad.toFixed(2)}</td>
+                    <td style={{ padding: 8 }}>${m.tokenCad.toFixed(2)}</td>
+                    <td style={{ padding: 8 }}>${m.emojiCad.toFixed(2)}</td>
+                    <td style={{ padding: 8 }}>{m.tokensSpent} 🪙</td>
+                    <td style={{ padding: 8, fontWeight: 800, color: '#059669' }}>${m.totalCad.toFixed(2)} CAD</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
-        <div className="card">
-          <h3 style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <DollarSign size={18} color="#059669" /> Billing &amp; Token Revenue Ledger
-          </h3>
-          {billingLedger.length === 0 ? (
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>No transactions yet.</p>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 300, overflowY: 'auto' }}>
-              {billingLedger.map((inv) => (
-                <div
-                  key={inv.id}
-                  className="soft-panel"
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.83rem' }}
-                >
-                  <div>
-                    <strong>{inv.item}</strong>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                      @{inv.screenName} ({inv.fullName}) • {new Date(inv.date).toLocaleDateString()}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 20 }}>
+            <div className="card">
+              <h3 style={{ marginBottom: 12 }}>Profit Per User</h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {profitPerUser.map((u) => (
+                  <div key={u.id} className="soft-panel" style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
+                    <div>
+                      <strong>@{u.screenName}</strong> <span style={{ color: 'var(--text-muted)' }}>({u.fullName})</span>
+                      <div style={{ fontSize: '0.74rem', color: 'var(--text-soft)' }}>{u.transactions} transactions</div>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <strong style={{ color: '#059669' }}>${u.totalCad.toFixed(2)} CAD</strong>
+                      <div style={{ fontSize: '0.74rem', color: '#b45309' }}>{u.tokensSpent} Tokens spent</div>
                     </div>
                   </div>
-                  <strong style={{ color: inv.tokensUsed > 0 ? '#b45309' : '#059669' }}>
-                    {inv.tokensUsed > 0 ? `${inv.tokensUsed} 🪙` : `$${Number(inv.amountCad).toFixed(2)} CAD`}
-                  </strong>
+                ))}
+              </div>
+            </div>
+
+            <div className="card">
+              <h3 style={{ marginBottom: 12 }}>Profit Per Paid Emoji Pack</h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {profitPerEmojiPack.map((ep) => (
+                  <div key={ep.packId} className="soft-panel" style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
+                    <div>
+                      <strong>{ep.packName}</strong>
+                      <div style={{ fontSize: '0.74rem', color: 'var(--text-soft)' }}>{ep.salesCount} pack unlocks</div>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <strong style={{ color: '#059669' }}>${ep.cadProfit.toFixed(2)} CAD</strong>
+                      <div style={{ fontSize: '0.74rem', color: '#b45309' }}>{ep.tokensEarned} Tokens</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2. MEMBERS, GRANTS & IP BANS */}
+      {section === 'members' && (
+        <div className="card" style={{ overflowX: 'auto' }}>
+          <h3 style={{ marginBottom: 12 }}>Members Directory (Private Legal Names, IP &amp; Admin Grants)</h3>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+            <thead>
+              <tr style={{ textAlign: 'left', borderBottom: '1.5px solid var(--border)', color: 'var(--text-soft)' }}>
+                <th style={{ padding: 8 }}>Screen / Legal Name</th>
+                <th style={{ padding: 8 }}>Email &amp; Last IP</th>
+                <th style={{ padding: 8 }}>Plan &amp; Tokens</th>
+                <th style={{ padding: 8 }}>Status</th>
+                <th style={{ padding: 8, textAlign: 'right' }}>Admin Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {members.map((m) => (
+                <tr key={m.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                  <td style={{ padding: 8 }}>
+                    <strong>@{m.screenName}</strong>
+                    <div style={{ color: '#be123c', fontSize: '0.78rem', fontWeight: 600 }}>{m.fullName}</div>
+                  </td>
+                  <td style={{ padding: 8 }}>
+                    <div>{m.email}</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-soft)' }}>IP: {m.lastIp}</div>
+                  </td>
+                  <td style={{ padding: 8 }}>
+                    <div>{m.subscriptionActive ? m.subscriptionPlan : 'No Active Plan'}</div>
+                    <strong style={{ color: '#b45309' }}>{m.tokenBalance} 🪙</strong>
+                  </td>
+                  <td style={{ padding: 8 }}>
+                    <span className={`badge ${m.suspended ? 'badge-rose' : 'badge-emerald'}`}>
+                      {m.suspended ? 'Suspended' : 'Active'}
+                    </span>
+                  </td>
+                  <td style={{ padding: 8, textAlign: 'right' }}>
+                    <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                      <button className="btn btn-gold btn-sm" onClick={() => setGrantUser(m)}>
+                        <Gift size={13} /> Tokens / Plan
+                      </button>
+                      <button className="btn btn-secondary btn-sm" onClick={() => toggleSuspend(m)}>
+                        {m.suspended ? <CheckCircle2 size={13} /> : <Ban size={13} />}
+                        {m.suspended ? 'Restore' : 'Suspend'}
+                      </button>
+                      {m.lastIp && m.lastIp !== 'unknown' && (
+                        <button
+                          className="btn btn-primary btn-sm"
+                          onClick={() => handleIpBan(m.lastIp, true)}
+                        >
+                          <Globe size={13} /> Ban IP
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* 3. CLOSE ROOMS & 7-DAY VIDEO DATE ARCHIVE */}
+      {section === 'rooms' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <div className="card">
+            <h3 style={{ marginBottom: 12 }}>Manage Video Dating Event Rooms</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {events.map((evt) => (
+                <div key={evt.id} className="soft-panel" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <div>
+                    <strong>{evt.title}</strong>{' '}
+                    <span className={`badge ${evt.status === 'LIVE NOW' ? 'badge-emerald' : 'badge-rose'}`}>{evt.status}</span>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      {evt.realConnected} real users connected • Host: {evt.host}
+                    </div>
+                  </div>
+                  <button
+                    className={`btn btn-sm ${evt.status === 'CLOSED' ? 'btn-secondary' : 'btn-primary'}`}
+                    onClick={() => handleToggleRoom(evt)}
+                  >
+                    {evt.status === 'CLOSED' ? 'Reopen Room' : 'Close Room Now'}
+                  </button>
                 </div>
               ))}
             </div>
-          )}
+          </div>
+
+          <div className="card">
+            <h3 style={{ marginBottom: 12 }}>7-Day Saved Online Video Dates (Safety Archive)</h3>
+            {videoRecordings.length === 0 ? (
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>No video dates recorded in the last 7 days.</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {videoRecordings.map((rec) => (
+                  <div key={rec.id} className="soft-panel">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                      <strong>{rec.eventTitle} — {rec.participants.join(' & ')}</strong>
+                      <span className="badge badge-gold">Auto-deletes {new Date(rec.expiresAt).toLocaleDateString()}</span>
+                    </div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-soft)', marginBottom: 8 }}>
+                      Room ID: {rec.id} • Started {new Date(rec.startedAt).toLocaleString()}
+                    </div>
+                    {(rec.snapshots || []).length > 0 && (
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                        {rec.snapshots.map((s, idx) => (
+                          <img key={idx} src={s.frame} alt="Safety frame" style={{ width: 110, height: 82, borderRadius: 8, objectFit: 'cover' }} />
+                        ))}
+                      </div>
+                    )}
+                    {(rec.chatTranscript || []).length > 0 && (
+                      <div style={{ fontSize: '0.8rem', background: '#fff', padding: 8, borderRadius: 8 }}>
+                        {rec.chatTranscript.map((c, idx) => (
+                          <div key={idx}><strong>{c.from}:</strong> {c.text}</div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* 4. FLAGGED / RACIST / BAD MESSAGES & BANNED IPs */}
+      {section === 'moderation' && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 20 }}>
+          <div className="card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <FileWarning size={18} color="#e11d48" /> Flagged / Bad Messages
+              </h3>
+              <select style={{ width: 'auto' }} value={flagFilter} onChange={(e) => setFlagFilter(e.target.value)}>
+                <option value="ALL">All Categories</option>
+                <option value="Racism / Hate Speech">Racism / Hate Speech</option>
+                <option value="Harassment / Threats">Harassment / Threats</option>
+                <option value="Explicit / NSFW">Explicit / NSFW</option>
+                <option value="Scam / Solicitation">Scam / Solicitation</option>
+                <option value="Privacy / Doxxing">Privacy / Doxxing</option>
+              </select>
+            </div>
+            {filteredFlags.length === 0 ? (
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>No flagged messages in this category.</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {filteredFlags.map((f) => (
+                  <div key={f.id} className="soft-panel" style={{ fontSize: '0.84rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                      <strong>{f.screenName} ({f.fullName}) • IP: {f.ip}</strong>
+                      <span className="badge badge-rose">{f.category}</span>
+                    </div>
+                    <div style={{ background: '#fff', padding: 8, borderRadius: 8, border: '1px solid #fecdd3', color: '#be123c', marginBottom: 6 }}>
+                      &ldquo;{f.text}&rdquo;
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.74rem', color: 'var(--text-soft)' }}>
+                        {f.context} • {new Date(f.createdAt).toLocaleString()}
+                      </span>
+                      {f.ip && f.ip !== 'unknown' && (
+                        <button className="btn btn-primary btn-sm" onClick={() => handleIpBan(f.ip, true)}>
+                          Ban IP
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <h3 style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Globe size={18} color="#be123c" /> Banned IP Addresses ({bannedIps.length})
+            </h3>
+            {bannedIps.length === 0 ? (
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>No IPs are currently banned.</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {bannedIps.map((b) => (
+                  <div key={b.ip} className="soft-panel" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.84rem' }}>
+                    <div>
+                      <strong>{b.ip}</strong>
+                      <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{b.reason}</div>
+                    </div>
+                    <button className="btn btn-secondary btn-sm" onClick={() => handleIpBan(b.ip, false)}>
+                      Unban
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 5. USER ISSUES (WITH PROOF) & DISPUTES */}
+      {section === 'issues' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 20 }}>
+          <div className="card">
+            <h3 style={{ marginBottom: 12 }}>User Issues &amp; Proof ({issues.length})</h3>
+            {issues.length === 0 ? (
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>No user issues submitted.</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {issues.map((i) => (
+                  <div key={i.id} className="soft-panel" style={{ fontSize: '0.84rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                      <strong>{i.category}</strong>
+                      <span className={`badge ${i.status === 'Resolved' ? 'badge-emerald' : 'badge-gold'}`}>{i.status}</span>
+                    </div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-soft)', marginBottom: 6 }}>
+                      From {i.reporterScreenName} ({i.reporterFullName}) {i.reportedScreenName ? `• Against ${i.reportedScreenName}` : ''}
+                      {i.videoRecordingId ? ` • Video ID: ${i.videoRecordingId}` : ''}
+                    </div>
+                    <p style={{ marginBottom: 8 }}>{i.description}</p>
+                    {(i.proofUrls || []).length > 0 && (
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                        {i.proofUrls.map((url, idx) => (
+                          <a key={idx} href={url} target="_blank" rel="noreferrer">
+                            <img src={url} alt="Proof" style={{ width: 76, height: 76, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border-strong)' }} />
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button className="btn btn-secondary btn-sm" onClick={() => handleIssueStatus(i.id, 'Under Review')}>
+                        Under Review
+                      </button>
+                      <button className="btn btn-primary btn-sm" onClick={() => handleIssueStatus(i.id, 'Resolved')}>
+                        Mark Resolved
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <h3 style={{ marginBottom: 12 }}>User Disputes / Ban Appeals ({disputes.length})</h3>
+            {disputes.length === 0 ? (
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>No disputes submitted.</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {disputes.map((d) => (
+                  <div key={d.id} className="soft-panel" style={{ fontSize: '0.84rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                      <strong>{d.screenName || d.email}</strong>
+                      <span className={`badge ${d.status === 'Approved' ? 'badge-emerald' : d.status === 'Denied' ? 'badge-rose' : 'badge-gold'}`}>
+                        {d.status}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-soft)', marginBottom: 6 }}>
+                      Email: {d.email} • IP: {d.ip}
+                    </div>
+                    <p style={{ marginBottom: 8 }}>{d.reason}</p>
+                    {d.status === 'Pending' && (
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button className="btn btn-primary btn-sm" onClick={() => handleDisputeResolve(d.id, 'Approved')}>
+                          Approve &amp; Unban
+                        </button>
+                        <button className="btn btn-secondary btn-sm" onClick={() => handleDisputeResolve(d.id, 'Denied')}>
+                          Deny
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Grant Tokens / Plan Modal */}
+      {grantUser && (
+        <div className="modal-backdrop" onClick={() => setGrantUser(null)}>
+          <form className="modal-card" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()} onSubmit={handleGrantSubmit}>
+            <h3 style={{ marginBottom: 12 }}>Grant Tokens or Plan to @{grantUser.screenName}</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="field">
+                <label>Add Tokens (0 for none)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={grantTokens}
+                  onChange={(e) => setGrantTokens(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>Grant Membership Plan (optional)</label>
+                <select value={grantPlanId} onChange={(e) => setGrantPlanId(e.target.value)}>
+                  <option value="">Do not change plan</option>
+                  <option value="plan-1m">1-Month Pass</option>
+                  <option value="plan-3m">3-Month Plan</option>
+                  <option value="plan-6m">6-Month Plan</option>
+                  <option value="plan-12m">12-Month Annual VIP</option>
+                </select>
+              </div>
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setGrantUser(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
+                  Apply Admin Credit
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

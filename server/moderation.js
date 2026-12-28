@@ -1,38 +1,63 @@
-// AI Event & Safety Moderation Engine
-// Supports fast built-in rules + optional Gemini Vision API if GEMINI_API_KEY is set on Azure.
+// AI Event, Chat & Safety Moderation Engine
+// Filters racism/hate speech, harassment, explicit/NSFW content, scams, and personal info leaks.
 
-const BLOCKED_PATTERNS = [
-  { pattern: /\b(onlyfans|cashapp|venmo|crypto\s*invest|bitcoin\s*profit|sugar\s*daddy\s*scam|escort|prostitut)/i, reason: 'Solicitation, scam, or commercial adult promotion is not allowed.' },
-  { pattern: /\b(nude|nudes|nsfw|xxx|porn|strip\s*show|sex\s*cam|camgirl|camboy)\b/i, reason: 'Explicit or NSFW content is not allowed at this dating event.' },
-  { pattern: /\b(kill\s*yourself|kys|slur|rape|molest|underage|minor\s*dating)\b/i, reason: 'Severe safety or harassment violation.' },
-  { pattern: /\b(\d{3}[-.\s]?\d{3}[-.\s]?\d{4})\b/, reason: 'Sharing personal phone numbers publicly in event listings is blocked for your privacy.' }
+const MODERATION_RULES = [
+  {
+    category: 'Racism / Hate Speech',
+    severity: 'high',
+    pattern:
+      /\b(nigger|nigga|chink|spic|wetback|kike|raghead|towelhead|paki|gook|coon|cracker|go\s+back\s+to\s+your\s+country|white\s+supremac|hate\s+(blacks|asians|jews|muslims|indians|immigrants|arabs|mexicans)|dirty\s+(immigrant|jew|muslim|black|asian|indian))\b/i,
+    reason: 'Racist language or hate speech is strictly prohibited on TalkDate.'
+  },
+  {
+    category: 'Harassment / Threats',
+    severity: 'high',
+    pattern:
+      /\b(kill\s+yourself|kys|i\s+will\s+kill|rape|molest|underage|minor\s+dating|worthless\s+trash|shut\s+up\s+bitch|stupid\s+whore|dumb\s+slut|faggot|tranny|retard)\b/i,
+    reason: 'Harassment, slurs, or threatening behavior is not permitted.'
+  },
+  {
+    category: 'Explicit / NSFW',
+    severity: 'high',
+    pattern:
+      /\b(nude|nudes|nsfw|xxx|porn|strip\s*show|sex\s*cam|camgirl|camboy|send\s+dick|dick\s+pic|blowjob|handjob)\b/i,
+    reason: 'Explicit or NSFW content is not allowed on TalkDate.'
+  },
+  {
+    category: 'Scam / Solicitation',
+    severity: 'medium',
+    pattern:
+      /\b(onlyfans|cashapp|venmo|crypto\s*invest|bitcoin\s*profit|sugar\s*daddy\s*scam|escort|prostitut|wire\s+me\s+money|send\s+gift\s*card)\b/i,
+    reason: 'Solicitation, scams, or external payment requests are blocked.'
+  },
+  {
+    category: 'Privacy / Doxxing',
+    severity: 'medium',
+    pattern: /\b(\d{3}[-.\s]?\d{3}[-.\s]?\d{4})\b/,
+    reason: 'Sharing phone numbers publicly is blocked to protect member privacy.'
+  }
 ];
 
 export function moderateText(text = '', context = 'general') {
   const input = String(text || '').trim();
-  if (!input) return { allowed: true, flagged: false, reason: null, severity: 'none' };
+  if (!input) return { allowed: true, flagged: false, category: null, reason: null, severity: 'none' };
 
-  for (const rule of BLOCKED_PATTERNS) {
+  for (const rule of MODERATION_RULES) {
     if (rule.pattern.test(input)) {
       return {
         allowed: false,
         flagged: true,
-        reason: `AI Safety Monitor (${context}): ${rule.reason}`,
-        severity: 'high'
+        category: rule.category,
+        reason: `AI Safety Monitor (${context} • ${rule.category}): ${rule.reason}`,
+        severity: rule.severity
       };
     }
   }
 
-  return { allowed: true, flagged: false, reason: null, severity: 'none' };
+  return { allowed: true, flagged: false, category: null, reason: null, severity: 'none' };
 }
 
-/**
- * Evaluates a live video frame snapshot for event appropriateness.
- * - Uses client-computed visual exposure telemetry (skinRatio, brightness) for instant zero-latency checks.
- * - If GEMINI_API_KEY is configured in environment variables, optionally performs a real Gemini Vision safety check.
- */
-export async function moderateVideoFrame({ frameDataUrl = '', skinRatio = 0, brightness = 100 } = {}) {
-  // 1. Optional real Gemini Vision check if API key is provided on Azure
+export async function moderateVideoFrame({ frameDataUrl = '', skinRatio = 0 } = {}) {
   const geminiKey = process.env.GEMINI_API_KEY;
   if (geminiKey && frameDataUrl && frameDataUrl.startsWith('data:image/')) {
     try {
@@ -47,7 +72,7 @@ export async function moderateVideoFrame({ frameDataUrl = '', skinRatio = 0, bri
               {
                 parts: [
                   {
-                    text: 'You are a dating event video safety moderator. Reply with ONLY JSON: {"safe": true|false, "reason": "short reason"}. Flag as safe:false ONLY if there is nudity, explicit sexual content, graphic violence, weapons, or offensive gestures.'
+                    text: 'You are a dating event video safety moderator. Reply with ONLY JSON: {"safe": true|false, "reason": "short reason"}. Flag as safe:false ONLY if there is nudity, explicit sexual content, hate symbols, graphic violence, or weapons.'
                   },
                   { inlineData: { mimeType: 'image/jpeg', data: base64 } }
                 ]
@@ -77,13 +102,11 @@ export async function moderateVideoFrame({ frameDataUrl = '', skinRatio = 0, bri
     }
   }
 
-  // 2. Built-in real-time visual safety heuristics
-  // Extremely high exposed skin ratio (> 68% of full frame) triggers an inappropriate-attire safety warning
   if (Number(skinRatio) > 0.68) {
     return {
       safe: false,
       severity: 'medium',
-      reason: 'AI Monitor detected potentially inappropriate or overly exposed video framing. Please keep attire appropriate for this dating event.'
+      reason: 'AI Monitor detected potentially inappropriate or overly exposed video framing. Please keep attire appropriate.'
     };
   }
 

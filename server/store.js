@@ -124,6 +124,11 @@ function createInitialDb() {
     ],
     videoEvents: INITIAL_VIDEO_EVENTS,
     moderationLogs: [],
+    flaggedMessages: [],
+    issues: [],
+    disputes: [],
+    bannedIps: [],
+    videoRecordings: [],
     vapidKeys: null
   };
 }
@@ -190,6 +195,33 @@ function migrateDbIfNeeded(db) {
 
   if (!Array.isArray(db.moderationLogs)) {
     db.moderationLogs = [];
+    changed = true;
+  }
+  if (!Array.isArray(db.flaggedMessages)) {
+    db.flaggedMessages = [];
+    changed = true;
+  }
+  if (!Array.isArray(db.issues)) {
+    db.issues = [];
+    changed = true;
+  }
+  if (!Array.isArray(db.disputes)) {
+    db.disputes = [];
+    changed = true;
+  }
+  if (!Array.isArray(db.bannedIps)) {
+    db.bannedIps = [];
+    changed = true;
+  }
+  if (!Array.isArray(db.videoRecordings)) {
+    db.videoRecordings = [];
+    changed = true;
+  }
+
+  // Prune 7-day video date recordings older than their expiresAt timestamp
+  const beforeRec = db.videoRecordings.length;
+  db.videoRecordings = db.videoRecordings.filter((r) => new Date(r.expiresAt).getTime() > now);
+  if (db.videoRecordings.length !== beforeRec) {
     changed = true;
   }
 

@@ -28,6 +28,29 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [showDisputeModal, setShowDisputeModal] = useState(false);
+  const [disputeEmail, setDisputeEmail] = useState('');
+  const [disputeScreen, setDisputeScreen] = useState('');
+  const [disputeReason, setDisputeReason] = useState('');
+
+  async function handlePublicDispute(e) {
+    e.preventDefault();
+    try {
+      await apiRequest('/api/disputes', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: disputeEmail,
+          screenName: disputeScreen,
+          reason: disputeReason
+        })
+      });
+      setShowDisputeModal(false);
+      setDisputeReason('');
+      showToast('Your Dispute / Appeal has been sent to Site Administration.');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
 
   // Login state
   const [loginEmail, setLoginEmail] = useState('maya@datefinder.ca');
@@ -297,7 +320,14 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
               />
             </div>
             <button className="btn btn-primary" type="submit" disabled={loading}>
-              {loading ? 'Signing in...' : 'Sign In to DateFinder'}
+              {loading ? 'Signing in...' : 'Sign In to TalkDate'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setShowDisputeModal(true)}
+            >
+              Account suspended or IP banned? Submit a Dispute / Appeal
             </button>
           </form>
         ) : (
@@ -748,6 +778,38 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
           </form>
         )}
       </div>
+      {showDisputeModal && (
+        <div className="modal-backdrop" onClick={() => setShowDisputeModal(false)}>
+          <form className="modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()} onSubmit={handlePublicDispute}>
+            <h3 style={{ marginBottom: 8 }}>Dispute Suspension or IP Ban</h3>
+            <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: 14 }}>
+              If your account or IP was suspended in error, explain your case below for Site Admin review.
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="field">
+                <label>Email</label>
+                <input type="email" value={disputeEmail} onChange={(e) => setDisputeEmail(e.target.value)} required />
+              </div>
+              <div className="field">
+                <label>Screen Name</label>
+                <input placeholder="@YourScreenName" value={disputeScreen} onChange={(e) => setDisputeScreen(e.target.value)} />
+              </div>
+              <div className="field">
+                <label>Why should this suspension be lifted?</label>
+                <textarea rows={4} value={disputeReason} onChange={(e) => setDisputeReason(e.target.value)} required />
+              </div>
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowDisputeModal(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
+                  Submit Appeal
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

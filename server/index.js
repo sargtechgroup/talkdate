@@ -13,6 +13,7 @@ import { fileURLToPath } from 'url';
 import {
   SUBSCRIPTION_PRICE_CAD,
   SUBSCRIPTION_PRICE_TOKENS,
+  MEMBERSHIP_PLANS,
   TOKEN_BUNDLES,
   CANADIAN_CITIES,
   SEX_OPTIONS,
@@ -63,6 +64,65 @@ function createToken(userId) {
   return jwt.sign({ userId }, JWT_SECRET, { expiresIn: '14d' });
 }
 
+function getClientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.length > 0) {
+    return fwd.split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+function logFlaggedMessage(db, { user, ip, context, text, category, reason }) {
+  db.flaggedMessages = db.flaggedMessages || [];
+  db.flaggedMessages.unshift({
+    id: `flag-${uuidv4().slice(0, 8)}`,
+    userId: user?.id || null,
+    screenName: user ? `@${user.screenName}` : 'Unknown',
+    fullName: user?.fullName || 'Unknown',
+    ip: ip || user?.lastIp || 'unknown',
+    context,
+    text: String(text || '').slice(0, 500),
+    category: category || 'Policy Violation',
+    reason,
+    createdAt: new Date().toISOString()
+  });
+  db.moderationLogs = db.moderationLogs || [];
+  db.moderationLogs.unshift({
+    id: `mod-${uuidv4().slice(0, 8)}`,
+    type: category || 'flagged_message',
+    screenName: user ? `@${user.screenName}` : 'Unknown',
+    reason,
+    createdAt: new Date().toISOString()
+  });
+}
+
+// Block banned IPs from all APIs EXCEPT /api/disputes, /api/uploads, /api/config
+app.use('/api', (req, res, next) => {
+  if (req.path === '/disputes' || req.path === '/uploads' || req.path === '/config') {
+    return next();
+  }
+  const ip = getClientIp(req);
+  const db = loadDb();
+  const banned = (db.bannedIps || []).find((b) => b.ip === ip);
+  if (banned) {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+    if (token) {
+      try {
+        const dec = jwt.verify(token, JWT_SECRET);
+        const u = db.users.find((x) => x.id === dec.userId);
+        if (u?.isAdmin) return next();
+      } catch {
+        // ignore
+      }
+    }
+    return res.status(403).json({
+      error: `Access from your IP (${ip}) has been suspended: ${banned.reason || 'Policy violation'}. You may submit a Dispute below.`
+    });
+  }
+  next();
+});
+
 function authMiddleware(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
@@ -73,7 +133,14 @@ function authMiddleware(req, res, next) {
     const user = db.users.find((u) => u.id === decoded.userId);
     if (!user) return res.status(401).json({ error: 'User not found' });
     if (user.suspended && !user.isAdmin) {
-      return res.status(403).json({ error: 'Your account has been suspended by Site Administration.' });
+      return res.status(403).json({
+        error: 'Your account has been suspended by Site Administration. You can submit a Dispute / Appeal from the sign-in page.'
+      });
+    }
+    const ip = getClientIp(req);
+    if (ip && user.lastIp !== ip) {
+      user.lastIp = ip;
+      saveDb(db);
     }
     req.user = user;
     next();
@@ -94,6 +161,7 @@ app.get('/api/config', (_req, res) => {
   res.json({
     subscriptionPriceCad: SUBSCRIPTION_PRICE_CAD,
     subscriptionPriceTokens: SUBSCRIPTION_PRICE_TOKENS,
+    membershipPlans: MEMBERSHIP_PLANS,
     tokenBundles: TOKEN_BUNDLES,
     minBioWords: MIN_BIO_WORDS,
     cities: CANADIAN_CITIES,
@@ -449,6 +517,15 @@ app.post('/api/messages/:otherUserId', authMiddleware, (req, res) => {
 
   const modCheck = moderateText(text, 'Chat');
   if (!modCheck.allowed) {
+    logFlaggedMessage(db, {
+      user: sender,
+      ip: getClientIp(req),
+      context: '1-on-1 Chat',
+      text,
+      category: modCheck.category,
+      reason: modCheck.reason
+    });
+    saveDb(db);
     return res.status(400).json({ error: modCheck.reason });
   }
 
@@ -476,7 +553,7 @@ app.post('/api/messages/:otherUserId', authMiddleware, (req, res) => {
   res.status(201).json({ message: msg });
 });
 
-// ── Billing: Tokens, $15 CAD/mo Subscription & Paid Emoji Packs ────────────
+// ── Billing: Tokens, 1/3/6/12-Month Plans, Paid Emojis & Receipts ──────────
 app.post('/api/billing/buy-tokens', authMiddleware, (req, res) => {
   const { bundleId } = req.body || {};
   const bundle = TOKEN_BUNDLES.find((b) => b.id === bundleId);
@@ -489,9 +566,11 @@ app.post('/api/billing/buy-tokens', authMiddleware, (req, res) => {
   user.billingHistory.unshift({
     id: `inv-${uuidv4().slice(0, 8)}`,
     date: new Date().toISOString(),
+    category: 'tokens',
     item: `Token Purchase: ${bundle.name} (+${bundle.tokens} Tokens)`,
     amountCad: bundle.priceCad,
     tokensUsed: 0,
+    paymentMethod: 'Card (CAD)',
     status: 'Paid'
   });
   saveDb(db);
@@ -499,39 +578,48 @@ app.post('/api/billing/buy-tokens', authMiddleware, (req, res) => {
 });
 
 app.post('/api/billing/subscribe', authMiddleware, (req, res) => {
-  const { payWith = 'cad' } = req.body || {}; // 'cad' | 'tokens'
+  const { payWith = 'cad', planId = 'plan-1m' } = req.body || {};
+  const plan = MEMBERSHIP_PLANS.find((p) => p.id === planId) || MEMBERSHIP_PLANS[0];
   const db = loadDb();
   const user = db.users.find((u) => u.id === req.user.id);
 
   if (payWith === 'tokens') {
-    if ((user.tokenBalance || 0) < SUBSCRIPTION_PRICE_TOKENS) {
+    if ((user.tokenBalance || 0) < plan.priceTokens) {
       return res.status(402).json({
-        error: `You need ${SUBSCRIPTION_PRICE_TOKENS} Tokens for a 1-month membership (you have ${user.tokenBalance || 0}).`
+        error: `You need ${plan.priceTokens} Tokens for ${plan.name} (you have ${user.tokenBalance || 0}).`
       });
     }
-    user.tokenBalance -= SUBSCRIPTION_PRICE_TOKENS;
+    user.tokenBalance -= plan.priceTokens;
   }
+
+  const baseDate =
+    user.subscription?.active && user.subscription?.renewDate && new Date(user.subscription.renewDate).getTime() > Date.now()
+      ? new Date(user.subscription.renewDate).getTime()
+      : Date.now();
+  const nextRenew = new Date(baseDate + 86400000 * 30 * plan.months).toISOString();
 
   user.subscription = {
     active: true,
-    plan: payWith === 'tokens' ? 'DateFinder Monthly (Paid with Tokens)' : 'DateFinder All-Access Monthly',
-    priceCad: SUBSCRIPTION_PRICE_CAD,
-    renewDate: new Date(Date.now() + 86400000 * 30).toISOString()
+    planId: plan.id,
+    months: plan.months,
+    plan: `${plan.name} (${payWith === 'tokens' ? 'Tokens' : 'CAD'})`,
+    priceCad: plan.priceCad,
+    renewDate: nextRenew
   };
   user.billingHistory = user.billingHistory || [];
   user.billingHistory.unshift({
     id: `inv-${uuidv4().slice(0, 8)}`,
     date: new Date().toISOString(),
-    item:
-      payWith === 'tokens'
-        ? `DateFinder Monthly Membership (${SUBSCRIPTION_PRICE_TOKENS} Tokens)`
-        : 'DateFinder Monthly Membership ($15.00 CAD/mo)',
-    amountCad: payWith === 'tokens' ? 0 : SUBSCRIPTION_PRICE_CAD,
-    tokensUsed: payWith === 'tokens' ? SUBSCRIPTION_PRICE_TOKENS : 0,
+    category: 'membership',
+    planMonths: plan.months,
+    item: `TalkDate ${plan.name} (${plan.months} ${plan.months === 1 ? 'Month' : 'Months'})`,
+    amountCad: payWith === 'tokens' ? 0 : plan.priceCad,
+    tokensUsed: payWith === 'tokens' ? plan.priceTokens : 0,
+    paymentMethod: payWith === 'tokens' ? 'TalkDate Tokens' : 'Card (CAD)',
     status: 'Paid'
   });
   saveDb(db);
-  res.json({ user: sanitizeSelfUser(user) });
+  res.json({ user: sanitizeSelfUser(user), plan });
 });
 
 app.post('/api/billing/cancel', authMiddleware, (req, res) => {
@@ -547,7 +635,7 @@ app.post('/api/billing/cancel', authMiddleware, (req, res) => {
 });
 
 app.post('/api/billing/emoji-pack', authMiddleware, (req, res) => {
-  const { packId, payWith = 'cad' } = req.body || {}; // 'cad' | 'tokens'
+  const { packId, payWith = 'cad' } = req.body || {};
   const pack = PAID_EMOJI_PACKS.find((p) => p.id === packId);
   if (!pack) return res.status(404).json({ error: 'Emoji pack not found.' });
 
@@ -569,17 +657,82 @@ app.post('/api/billing/emoji-pack', authMiddleware, (req, res) => {
     user.billingHistory.unshift({
       id: `inv-${uuidv4().slice(0, 8)}`,
       date: new Date().toISOString(),
-      item:
-        payWith === 'tokens'
-          ? `Paid Emoji Pack: ${pack.name} (${pack.priceTokens} Tokens)`
-          : `Paid Emoji Pack: ${pack.name}`,
+      category: 'emoji',
+      packId: pack.id,
+      packName: pack.name,
+      item: `Paid Emoji Pack: ${pack.name}`,
       amountCad: payWith === 'tokens' ? 0 : pack.priceCad,
       tokensUsed: payWith === 'tokens' ? pack.priceTokens : 0,
+      paymentMethod: payWith === 'tokens' ? 'TalkDate Tokens' : 'Card (CAD)',
       status: 'Paid'
     });
     saveDb(db);
   }
   res.json({ user: sanitizeSelfUser(user), pack });
+});
+
+// ── User Safety Issues (With Proof Upload) & 7-Day Video Date Archive ──────
+app.get('/api/video-recordings/mine', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const now = Date.now();
+  const mine = (db.videoRecordings || [])
+    .filter((r) => new Date(r.expiresAt).getTime() > now && (r.participantIds || []).includes(req.user.id))
+    .slice(0, 15);
+  res.json({ recordings: mine });
+});
+
+app.get('/api/issues/mine', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const mine = (db.issues || []).filter((i) => i.reporterId === req.user.id);
+  res.json({ issues: mine });
+});
+
+app.post('/api/issues', authMiddleware, (req, res) => {
+  const { category = 'General Safety', reportedScreenName = '', description = '', proofUrls = [], videoRecordingId = '' } = req.body || {};
+  if (!description.trim()) return res.status(400).json({ error: 'Please describe the issue.' });
+  const db = loadDb();
+  const issue = {
+    id: `iss-${uuidv4().slice(0, 8)}`,
+    reporterId: req.user.id,
+    reporterScreenName: `@${req.user.screenName}`,
+    reporterFullName: req.user.fullName,
+    category,
+    reportedScreenName: reportedScreenName.trim(),
+    description: description.trim(),
+    proofUrls: Array.isArray(proofUrls) ? proofUrls : [],
+    videoRecordingId: videoRecordingId || null,
+    status: 'Open',
+    adminNote: '',
+    createdAt: new Date().toISOString()
+  };
+  db.issues = db.issues || [];
+  db.issues.unshift(issue);
+  saveDb(db);
+  res.status(201).json({ issue });
+});
+
+// Public Dispute / Appeal endpoint (works even when suspended or IP-banned!)
+app.post('/api/disputes', (req, res) => {
+  const { email = '', screenName = '', reason = '', proofUrls = [] } = req.body || {};
+  if (!reason.trim() || (!email.trim() && !screenName.trim())) {
+    return res.status(400).json({ error: 'Please provide your email or screen name and explain your dispute.' });
+  }
+  const db = loadDb();
+  const dispute = {
+    id: `dsp-${uuidv4().slice(0, 8)}`,
+    email: email.trim().toLowerCase(),
+    screenName: screenName.trim(),
+    ip: getClientIp(req),
+    reason: reason.trim(),
+    proofUrls: Array.isArray(proofUrls) ? proofUrls : [],
+    status: 'Pending',
+    adminNote: '',
+    createdAt: new Date().toISOString()
+  };
+  db.disputes = db.disputes || [];
+  db.disputes.unshift(dispute);
+  saveDb(db);
+  res.status(201).json({ dispute });
 });
 
 // ── Video Dating Events REST & Schedule Enforcement ────────────────────────
@@ -699,11 +852,59 @@ app.get('/api/admin/overview', authMiddleware, adminMiddleware, (_req, res) => {
   let totalRevenueCad = 0;
   let totalTokensSpent = 0;
   const allBilling = [];
+  const monthlyMap = new Map();
+  const userProfitMap = new Map();
+  const emojiProfitMap = new Map();
+
+  for (const pack of PAID_EMOJI_PACKS) {
+    emojiProfitMap.set(pack.id, {
+      packId: pack.id,
+      packName: pack.name,
+      priceCad: pack.priceCad,
+      salesCount: 0,
+      cadProfit: 0,
+      tokensEarned: 0
+    });
+  }
 
   for (const u of members) {
+    let uCad = 0;
+    let uTokens = 0;
+    let uTx = 0;
+
     for (const inv of u.billingHistory || []) {
-      totalRevenueCad += Number(inv.amountCad || 0);
-      totalTokensSpent += Number(inv.tokensUsed || 0);
+      const cad = Number(inv.amountCad || 0);
+      const tok = Number(inv.tokensUsed || 0);
+      totalRevenueCad += cad;
+      totalTokensSpent += tok;
+      uCad += cad;
+      uTokens += tok;
+      uTx += 1;
+
+      const monthKey = (inv.date || new Date().toISOString()).slice(0, 7);
+      if (!monthlyMap.has(monthKey)) {
+        monthlyMap.set(monthKey, { month: monthKey, totalCad: 0, membershipCad: 0, emojiCad: 0, tokenCad: 0, tokensSpent: 0 });
+      }
+      const mRow = monthlyMap.get(monthKey);
+      mRow.totalCad += cad;
+      mRow.tokensSpent += tok;
+      const itemLower = String(inv.item || '').toLowerCase();
+      if (inv.category === 'emoji' || itemLower.includes('emoji')) {
+        mRow.emojiCad += cad;
+        const matchedPack =
+          PAID_EMOJI_PACKS.find((p) => p.id === inv.packId || itemLower.includes(p.name.toLowerCase()));
+        if (matchedPack && emojiProfitMap.has(matchedPack.id)) {
+          const ep = emojiProfitMap.get(matchedPack.id);
+          ep.salesCount += 1;
+          ep.cadProfit += cad;
+          ep.tokensEarned += tok;
+        }
+      } else if (inv.category === 'tokens' || itemLower.includes('token purchase')) {
+        mRow.tokenCad += cad;
+      } else {
+        mRow.membershipCad += cad;
+      }
+
       allBilling.push({
         ...inv,
         screenName: u.screenName,
@@ -711,8 +912,24 @@ app.get('/api/admin/overview', authMiddleware, adminMiddleware, (_req, res) => {
         email: u.email
       });
     }
+
+    userProfitMap.set(u.id, {
+      id: u.id,
+      screenName: u.screenName,
+      fullName: u.fullName,
+      totalCad: Number(uCad.toFixed(2)),
+      tokensSpent: uTokens,
+      transactions: uTx
+    });
   }
+
   allBilling.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+  const eventsWithStatus = (db.videoEvents || []).map((evt) => ({
+    ...evt,
+    status: getEventStatus(evt),
+    realConnected: eventLobbies.get(evt.id)?.size || 0
+  }));
 
   res.json({
     storageMode: getStorageMode(),
@@ -720,28 +937,178 @@ app.get('/api/admin/overview', authMiddleware, adminMiddleware, (_req, res) => {
       totalMembers: members.length,
       activeSubscribers,
       suspendedMembers: members.filter((u) => u.suspended).length,
+      bannedIpCount: (db.bannedIps || []).length,
       totalRevenueCad: Number(totalRevenueCad.toFixed(2)),
       totalTokensSpent,
       totalTokensInWallets: members.reduce((acc, u) => acc + (u.tokenBalance || 0), 0),
-      totalAiFlags: (db.moderationLogs || []).length
+      totalAiFlags: (db.moderationLogs || []).length,
+      openIssues: (db.issues || []).filter((i) => i.status !== 'Resolved').length,
+      pendingDisputes: (db.disputes || []).filter((d) => d.status === 'Pending').length
     },
     members: members.map((u) => ({
       id: u.id,
       screenName: u.screenName,
-      fullName: u.fullName, // Private legal name visible ONLY to Site Admins
+      fullName: u.fullName,
       email: u.email,
+      lastIp: u.lastIp || 'unknown',
       age: u.age,
       location: u.location,
       gender: u.gender,
       subscriptionActive: Boolean(u.subscription?.active),
+      subscriptionPlan: u.subscription?.plan || 'None',
+      renewDate: u.subscription?.renewDate || null,
       tokenBalance: u.tokenBalance || 0,
       ownedEmojiPacks: (u.ownedEmojiPacks || []).length,
       suspended: Boolean(u.suspended),
       createdAt: u.createdAt
     })),
+    events: eventsWithStatus,
+    flaggedMessages: (db.flaggedMessages || []).slice(0, 60),
+    issues: (db.issues || []).slice(0, 50),
+    disputes: (db.disputes || []).slice(0, 50),
+    bannedIps: db.bannedIps || [],
+    videoRecordings: (db.videoRecordings || []).slice(0, 40),
+    monthlyProfits: Array.from(monthlyMap.values()).sort((a, b) => b.month.localeCompare(a.month)),
+    profitPerUser: Array.from(userProfitMap.values()).sort((a, b) => b.totalCad - a.totalCad),
+    profitPerEmojiPack: Array.from(emojiProfitMap.values()).sort((a, b) => b.cadProfit - a.cadProfit),
     moderationLogs: (db.moderationLogs || []).slice(0, 50),
-    billingLedger: allBilling.slice(0, 50)
+    billingLedger: allBilling.slice(0, 60)
   });
+});
+
+app.post('/api/admin/events/:eventId/close', authMiddleware, adminMiddleware, (req, res) => {
+  const { closed = true } = req.body || {};
+  const db = loadDb();
+  const evt = (db.videoEvents || []).find((e) => e.id === req.params.eventId);
+  if (!evt) return res.status(404).json({ error: 'Event not found.' });
+  evt.manuallyClosed = Boolean(closed);
+  if (!closed && new Date(evt.endsAt).getTime() <= Date.now()) {
+    evt.endsAt = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
+  }
+  saveDb(db);
+
+  if (evt.manuallyClosed) {
+    const lobby = eventLobbies.get(evt.id);
+    if (lobby) {
+      for (const sock of [...lobby]) {
+        sendJson(sock, {
+          type: 'event_closed',
+          eventId: evt.id,
+          reason: `Admin closed "${evt.title}".`
+        });
+        cleanupSocketFromEvents(sock);
+      }
+    }
+  }
+  res.json({ event: { ...evt, status: getEventStatus(evt) } });
+});
+
+app.post('/api/admin/users/:userId/grant', authMiddleware, adminMiddleware, (req, res) => {
+  const { addTokens = 0, grantPlanId = '' } = req.body || {};
+  const db = loadDb();
+  const target = db.users.find((u) => u.id === req.params.userId && !u.isAdmin);
+  if (!target) return res.status(404).json({ error: 'Member not found.' });
+
+  target.billingHistory = target.billingHistory || [];
+
+  const tokensToAdd = Number(addTokens) || 0;
+  if (tokensToAdd > 0) {
+    target.tokenBalance = (target.tokenBalance || 0) + tokensToAdd;
+    target.billingHistory.unshift({
+      id: `inv-adm-${uuidv4().slice(0, 6)}`,
+      date: new Date().toISOString(),
+      category: 'tokens',
+      item: `Admin Grant: +${tokensToAdd} Tokens`,
+      amountCad: 0,
+      tokensUsed: 0,
+      paymentMethod: 'Admin Credit',
+      status: 'Granted'
+    });
+  }
+
+  if (grantPlanId) {
+    const plan = MEMBERSHIP_PLANS.find((p) => p.id === grantPlanId);
+    if (plan) {
+      target.subscription = {
+        active: true,
+        planId: plan.id,
+        months: plan.months,
+        plan: `${plan.name} (Admin Granted)`,
+        priceCad: 0,
+        renewDate: new Date(Date.now() + 86400000 * 30 * plan.months).toISOString()
+      };
+      target.billingHistory.unshift({
+        id: `inv-adm-${uuidv4().slice(0, 6)}`,
+        date: new Date().toISOString(),
+        category: 'membership',
+        planMonths: plan.months,
+        item: `Admin Grant: ${plan.name} (${plan.months}m)`,
+        amountCad: 0,
+        tokensUsed: 0,
+        paymentMethod: 'Admin Credit',
+        status: 'Granted'
+      });
+    }
+  }
+
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(target) });
+});
+
+app.post('/api/admin/ip-ban', authMiddleware, adminMiddleware, (req, res) => {
+  const { ip = '', banned = true, reason = 'Suspended by Site Admin' } = req.body || {};
+  const cleanIp = String(ip).trim();
+  if (!cleanIp || cleanIp === 'unknown') return res.status(400).json({ error: 'Valid IP address required.' });
+  const db = loadDb();
+  db.bannedIps = db.bannedIps || [];
+  if (banned) {
+    if (!db.bannedIps.some((b) => b.ip === cleanIp)) {
+      db.bannedIps.unshift({ ip: cleanIp, reason, bannedAt: new Date().toISOString() });
+    }
+  } else {
+    db.bannedIps = db.bannedIps.filter((b) => b.ip !== cleanIp);
+  }
+  saveDb(db);
+  res.json({ bannedIps: db.bannedIps });
+});
+
+app.post('/api/admin/issues/:issueId/status', authMiddleware, adminMiddleware, (req, res) => {
+  const { status = 'Resolved', adminNote = '' } = req.body || {};
+  const db = loadDb();
+  const issue = (db.issues || []).find((i) => i.id === req.params.issueId);
+  if (!issue) return res.status(404).json({ error: 'Issue not found.' });
+  issue.status = status;
+  issue.adminNote = adminNote;
+  saveDb(db);
+  res.json({ issue });
+});
+
+app.post('/api/admin/disputes/:disputeId/resolve', authMiddleware, adminMiddleware, (req, res) => {
+  const { decision = 'Approved', adminNote = '' } = req.body || {};
+  const db = loadDb();
+  const dispute = (db.disputes || []).find((d) => d.id === req.params.disputeId);
+  if (!dispute) return res.status(404).json({ error: 'Dispute not found.' });
+  dispute.status = decision;
+  dispute.adminNote = adminNote;
+
+  if (decision === 'Approved') {
+    const user = db.users.find(
+      (u) =>
+        (dispute.email && u.email.toLowerCase() === dispute.email.toLowerCase()) ||
+        (dispute.screenName && u.screenName.toLowerCase() === dispute.screenName.replace(/^@/, '').toLowerCase())
+    );
+    if (user) {
+      user.suspended = false;
+      if (user.lastIp) {
+        db.bannedIps = (db.bannedIps || []).filter((b) => b.ip !== user.lastIp);
+      }
+    }
+    if (dispute.ip) {
+      db.bannedIps = (db.bannedIps || []).filter((b) => b.ip !== dispute.ip);
+    }
+  }
+  saveDb(db);
+  res.json({ dispute });
 });
 
 app.post('/api/admin/users/:userId/suspend', authMiddleware, adminMiddleware, (req, res) => {
@@ -923,6 +1290,18 @@ wss.on('connection', (ws) => {
           skinRatio: data.skinRatio,
           brightness: data.brightness
         });
+        if (ws.currentRoomId && data.frame) {
+          const rec = (db.videoRecordings || []).find((r) => r.id === ws.currentRoomId);
+          if (rec && (rec.snapshots || []).length < 4) {
+            rec.snapshots = rec.snapshots || [];
+            rec.snapshots.push({
+              by: `@${me.screenName}`,
+              at: new Date().toISOString(),
+              frame: data.frame
+            });
+            saveDb(db);
+          }
+        }
         if (!check.safe) {
           ws.aiStrikes = (ws.aiStrikes || 0) + 1;
           db.moderationLogs = db.moderationLogs || [];
@@ -1012,6 +1391,21 @@ wss.on('connection', (ws) => {
         activeRooms.set(roomId, { eventId, peers: [partnerWs, ws], sparks: new Set() });
 
         const partnerUser = db.users.find((u) => u.id === partnerWs.userId);
+        // Save 7-day Video Date Safety Archive entry
+        const evtInfo = db.videoEvents.find((e) => e.id === eventId);
+        db.videoRecordings = db.videoRecordings || [];
+        db.videoRecordings.unshift({
+          id: roomId,
+          eventId,
+          eventTitle: evtInfo?.title || 'Video Dating Event',
+          participantIds: [me.id, partnerUser?.id].filter(Boolean),
+          participants: [`@${me.screenName}`, partnerUser ? `@${partnerUser.screenName}` : 'Member'],
+          startedAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+          chatTranscript: [],
+          snapshots: []
+        });
+        saveDb(db);
         const matchForA = partnerUser ? calculateMatchPotential(partnerUser, me) : { overall: 86, tier: 'High Chemistry', sharedHobbies: [] };
         const matchForB = partnerUser ? calculateMatchPotential(me, partnerUser) : { overall: 86, tier: 'High Chemistry', sharedHobbies: [] };
 
@@ -1084,6 +1478,15 @@ wss.on('connection', (ws) => {
 
       const check = moderateText(text, 'Live Video Chat');
       if (!check.allowed) {
+        logFlaggedMessage(db, {
+          user: me,
+          ip: me.lastIp,
+          context: 'Live Video Chat',
+          text,
+          category: check.category,
+          reason: check.reason
+        });
+        saveDb(db);
         sendJson(ws, { type: 'ai_warning', reason: check.reason, strikes: ws.aiStrikes || 1 });
         return;
       }
@@ -1095,6 +1498,12 @@ wss.on('connection', (ws) => {
         text,
         createdAt: new Date().toISOString()
       };
+      const rec = (db.videoRecordings || []).find((r) => r.id === roomId);
+      if (rec) {
+        rec.chatTranscript = rec.chatTranscript || [];
+        rec.chatTranscript.push({ from: `@${me.screenName}`, text, at: chatMsg.createdAt });
+        saveDb(db);
+      }
       for (const peer of room.peers) {
         sendJson(peer, { type: 'video_chat', roomId, message: chatMsg });
       }
