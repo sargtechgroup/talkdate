@@ -471,6 +471,53 @@ export default function App() {
             />
           )}
           {tab === 'admin' && user.isAdmin && <AdminView showToast={showToast} />}
+
+          <footer
+            style={{
+              marginTop: 48,
+              paddingTop: 20,
+              borderTop: '1px solid var(--border)',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 10,
+              textAlign: 'center',
+              fontSize: '0.8rem',
+              color: 'var(--text-soft)'
+            }}
+          >
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', justifyContent: 'center' }}>
+              <a href="/terms" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 600 }}>
+                Terms of Service (19+)
+              </a>
+              <a href="/payment-terms" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 600 }}>
+                Payment &amp; Token Terms
+              </a>
+              <a href="/privacy" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 600 }}>
+                Privacy Policy
+              </a>
+              <a href="/community-guidelines" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 600 }}>
+                Community Guidelines
+              </a>
+              <button
+                type="button"
+                onClick={() => setTab('support')}
+                style={{ color: 'var(--text-muted)', fontWeight: 600, fontSize: '0.8rem' }}
+              >
+                Help &amp; FAQ
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('legal')}
+                style={{ color: '#e11d48', fontWeight: 700, fontSize: '0.8rem' }}
+              >
+                Download App (Android &amp; iOS)
+              </button>
+            </div>
+            <div>
+              &copy; {new Date().getFullYear()} <strong>Sarg Tech Group</strong>. All rights reserved. • TalkDate is strictly 19+ Adults Only.
+            </div>
+          </footer>
         </main>
       </div>
 

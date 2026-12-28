@@ -821,6 +821,40 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
           </form>
         )}
       </div>
+      <footer
+        style={{
+          gridColumn: '1 / -1',
+          marginTop: 18,
+          paddingTop: 18,
+          borderTop: '1px solid var(--border)',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 10,
+          textAlign: 'center',
+          fontSize: '0.8rem',
+          color: 'var(--text-soft)'
+        }}
+      >
+        <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <a href="/terms" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 600 }}>
+            Terms of Service (19+)
+          </a>
+          <a href="/payment-terms" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 600 }}>
+            Payment &amp; Token Terms
+          </a>
+          <a href="/privacy" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 600 }}>
+            Privacy Policy
+          </a>
+          <a href="/community-guidelines" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 600 }}>
+            Community Guidelines
+          </a>
+        </div>
+        <div>
+          &copy; {new Date().getFullYear()} <strong>Sarg Tech Group</strong>. All rights reserved. • TalkDate is strictly 19+ Adults Only.
+        </div>
+      </footer>
+
       {showDisputeModal && (
         <div className="modal-backdrop" onClick={() => setShowDisputeModal(false)}>
           <form className="modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()} onSubmit={handlePublicDispute}>
