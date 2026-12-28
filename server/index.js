@@ -687,6 +687,16 @@ app.get('/api/issues/mine', authMiddleware, (req, res) => {
   res.json({ issues: mine });
 });
 
+app.get('/api/disputes/mine', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const mine = (db.disputes || []).filter(
+    (d) =>
+      (d.email && d.email.toLowerCase() === req.user.email.toLowerCase()) ||
+      (d.screenName && d.screenName.replace(/^@/, '').toLowerCase() === req.user.screenName.toLowerCase())
+  );
+  res.json({ disputes: mine });
+});
+
 app.post('/api/issues', authMiddleware, (req, res) => {
   const { category = 'General Safety', reportedScreenName = '', description = '', proofUrls = [], videoRecordingId = '' } = req.body || {};
   if (!description.trim()) return res.status(400).json({ error: 'Please describe the issue.' });

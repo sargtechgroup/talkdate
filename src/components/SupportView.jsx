@@ -4,6 +4,7 @@ import { apiRequest, uploadPhotos } from '../api.js';
 
 export default function SupportView({ user, showToast }) {
   const [issues, setIssues] = useState([]);
+  const [disputes, setDisputes] = useState([]);
   const [recordings, setRecordings] = useState([]);
   const [category, setCategory] = useState('Harassment / Bad Comment');
   const [reportedScreenName, setReportedScreenName] = useState('');
@@ -17,11 +18,13 @@ export default function SupportView({ user, showToast }) {
 
   async function loadData() {
     try {
-      const [issRes, recRes] = await Promise.all([
+      const [issRes, dispRes, recRes] = await Promise.all([
         apiRequest('/api/issues/mine'),
+        apiRequest('/api/disputes/mine'),
         apiRequest('/api/video-recordings/mine')
       ]);
       setIssues(issRes.issues || []);
+      setDisputes(dispRes.disputes || []);
       setRecordings(recRes.recordings || []);
     } catch {
       // ignore
@@ -87,6 +90,7 @@ export default function SupportView({ user, showToast }) {
       });
       setDisputeReason('');
       showToast('Dispute / Appeal submitted to Site Admin for review.');
+      loadData();
     } catch (err) {
       showToast(err.message);
     }
@@ -216,26 +220,83 @@ export default function SupportView({ user, showToast }) {
         </div>
       </div>
 
-      {/* Your Submitted Issues */}
+      {/* Live Complaint & Dispute Status Tracker */}
       <div className="card">
-        <h3 style={{ marginBottom: 12 }}>Your Submitted Issues ({issues.length})</h3>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
+          <h3>Your Complaint &amp; Report Status ({issues.length})</h3>
+          <span style={{ fontSize: '0.78rem', color: 'var(--text-soft)' }}>
+            Open → Under Review → Resolved
+          </span>
+        </div>
         {issues.length === 0 ? (
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>You have not submitted any issues.</p>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>You have not submitted any complaints or issues.</p>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {issues.map((i) => (
-              <div key={i.id} className="soft-panel" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                <div>
-                  <strong>{i.category}</strong> {i.reportedScreenName && <span>({i.reportedScreenName})</span>}
-                  <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>{i.description}</div>
-                  {i.adminNote && <div style={{ fontSize: '0.8rem', color: '#059669', marginTop: 4 }}>Admin Note: {i.adminNote}</div>}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {issues.map((i) => {
+              const stepPct = i.status === 'Resolved' ? 100 : i.status === 'Under Review' ? 60 : 25;
+              const badgeCls =
+                i.status === 'Resolved' ? 'badge-emerald' : i.status === 'Under Review' ? 'badge-purple' : 'badge-gold';
+              return (
+                <div key={i.id} className="soft-panel" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div>
+                      <strong>#{i.id} • {i.category}</strong>{' '}
+                      {i.reportedScreenName && <span style={{ color: '#be123c' }}>({i.reportedScreenName})</span>}
+                    </div>
+                    <span className={`badge ${badgeCls}`}>{i.status}</span>
+                  </div>
+                  <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{i.description}</div>
+                  <div className="word-meter" style={{ height: 6 }}>
+                    <div
+                      className="word-meter-fill"
+                      style={{
+                        width: `${stepPct}%`,
+                        background: i.status === 'Resolved' ? 'var(--emerald)' : i.status === 'Under Review' ? 'var(--purple)' : 'var(--gold)'
+                      }}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', color: 'var(--text-soft)', flexWrap: 'wrap', gap: 6 }}>
+                    <span>Submitted {new Date(i.createdAt).toLocaleString()}</span>
+                    {i.videoRecordingId && <span>Attached Video ID: {i.videoRecordingId}</span>}
+                    {(i.proofUrls || []).length > 0 && <span>{i.proofUrls.length} proof file(s)</span>}
+                  </div>
+                  {i.adminNote && (
+                    <div style={{ fontSize: '0.82rem', color: '#047857', background: '#ecfdf5', padding: '6px 10px', borderRadius: 8 }}>
+                      <strong>Admin Update:</strong> {i.adminNote}
+                    </div>
+                  )}
                 </div>
-                <span className={`badge ${i.status === 'Resolved' ? 'badge-emerald' : 'badge-gold'}`}>{i.status}</span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
+
+      {/* Live Dispute / Appeal Status */}
+      {disputes.length > 0 && (
+        <div className="card">
+          <h3 style={{ marginBottom: 12 }}>Your Dispute / Appeal Status ({disputes.length})</h3>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {disputes.map((d) => (
+              <div key={d.id} className="soft-panel" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <div>
+                  <strong>Dispute #{d.id}</strong>
+                  <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>{d.reason}</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-soft)' }}>
+                    Submitted {new Date(d.createdAt).toLocaleString()}
+                  </div>
+                  {d.adminNote && (
+                    <div style={{ fontSize: '0.8rem', color: '#047857', marginTop: 4 }}>Admin Decision: {d.adminNote}</div>
+                  )}
+                </div>
+                <span className={`badge ${d.status === 'Approved' ? 'badge-emerald' : d.status === 'Denied' ? 'badge-rose' : 'badge-gold'}`}>
+                  {d.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
