@@ -1,6 +1,37 @@
 import React, { useEffect, useState } from 'react';
-import { ShieldAlert, Upload, FileCheck2, Scale, Video } from 'lucide-react';
+import { ShieldAlert, Upload, FileCheck2, Scale, Video, HelpCircle, ChevronDown } from 'lucide-react';
 import { apiRequest, uploadPhotos } from '../api.js';
+
+const FAQ_ITEMS = [
+  {
+    q: 'Is TalkDate strictly 18+?',
+    a: 'Yes. TalkDate is strictly for adults aged 18 and older. Any account suspected of belonging to a minor is permanently removed.'
+  },
+  {
+    q: 'Can other users see my real full name?',
+    a: 'No. Only your @ScreenName is visible to other members. Your Legal Full Name is strictly private and accessible only to Site Admins and credit card billing.'
+  },
+  {
+    q: 'Why is a 500-word description required on sign up?',
+    a: 'TalkDate is built for genuine, intentional dating—not shallow 3-word swiping. A 500-word story helps matches understand who you really are before your first message or video date.'
+  },
+  {
+    q: 'How do 1 / 3 / 6 / 12-Month Plans, Tokens, and Paid Emojis work?',
+    a: 'You can pay directly in CAD ($15 / $40 / $75 / $140 CAD) or buy TalkDate Tokens and redeem them for memberships or animated Paid Emoji Packs. Official printable receipts are saved for every transaction.'
+  },
+  {
+    q: 'How do Video Dating Events and the 7-Day Safety Archive work?',
+    a: 'Video Dating Events run on scheduled From → To times and auto-close when finished. Every session is monitored by our AI Safety Monitor and archived for 7 days strictly for safety review before automatic deletion.'
+  },
+  {
+    q: 'What if someone is racist, rude, or inappropriate?',
+    a: 'Our AI filter automatically blocks racist slurs, hate speech, harassment, and scams. During a video date, click "Flag to AI" for instant removal, or file a Report with proof/screenshots here and track your live Complaint Status.'
+  },
+  {
+    q: 'How do I appeal a suspension or IP ban?',
+    a: 'Use the Dispute / Appeal form on this page (or directly on the Sign-In screen if you are locked out). Site Admins review every dispute and can restore your account and IP if approved.'
+  }
+];
 
 export default function SupportView({ user, showToast }) {
   const [issues, setIssues] = useState([]);
@@ -15,6 +46,7 @@ export default function SupportView({ user, showToast }) {
 
   // Dispute form
   const [disputeReason, setDisputeReason] = useState('');
+  const [openFaq, setOpenFaq] = useState(0);
 
   async function loadData() {
     try {
@@ -99,10 +131,50 @@ export default function SupportView({ user, showToast }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
       <div>
-        <h2 style={{ fontSize: '1.9rem' }}>Safety, Report Issues &amp; Disputes</h2>
+        <h2 style={{ fontSize: '1.9rem' }}>Help Center, FAQ &amp; Safety Support</h2>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem' }}>
-          Report any user, attach screenshots/proof or a 7-day Video Date archive, or submit a Dispute to Site Admin.
+          Browse answers, report issues with proof or a 7-day Video Date archive, track complaint status, or submit a Dispute.
         </p>
+      </div>
+
+      {/* Help & FAQ Accordion */}
+      <div className="card">
+        <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+          <HelpCircle size={19} color="#e11d48" /> Frequently Asked Questions (FAQ)
+        </h3>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {FAQ_ITEMS.map((item, idx) => {
+            const isOpen = openFaq === idx;
+            return (
+              <div key={item.q} className="soft-panel" style={{ padding: '10px 14px' }}>
+                <button
+                  type="button"
+                  onClick={() => setOpenFaq(isOpen ? -1 : idx)}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    fontWeight: 700,
+                    fontSize: '0.9rem',
+                    textAlign: 'left'
+                  }}
+                >
+                  <span>{item.q}</span>
+                  <ChevronDown
+                    size={16}
+                    style={{ transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }}
+                  />
+                </button>
+                {isOpen && (
+                  <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)', marginTop: 8 }}>
+                    {item.a}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 20 }}>

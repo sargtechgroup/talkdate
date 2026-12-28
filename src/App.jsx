@@ -9,7 +9,8 @@ import {
   LogOut,
   Bell,
   ShieldCheck,
-  LifeBuoy
+  LifeBuoy,
+  Download
 } from 'lucide-react';
 import { apiRequest, getToken, setToken, getWsUrl } from './api.js';
 import { enablePushNotifications } from './push.js';
@@ -20,6 +21,7 @@ import ChatView from './components/ChatView.jsx';
 import StoreBillingView from './components/StoreBillingView.jsx';
 import ProfileView from './components/ProfileView.jsx';
 import SupportView from './components/SupportView.jsx';
+import LegalView from './components/LegalView.jsx';
 import AdminView from './components/AdminView.jsx';
 
 export default function App() {
@@ -32,9 +34,26 @@ export default function App() {
   const [incomingMessage, setIncomingMessage] = useState(null);
   const [incomingVideoRequest, setIncomingVideoRequest] = useState(null);
   const [pendingDirectSession, setPendingDirectSession] = useState(null);
+  const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [pushEnabled, setPushEnabled] = useState(
     typeof Notification !== 'undefined' && Notification.permission === 'granted'
   );
+
+  useEffect(() => {
+    const handler = (e) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  async function handleInstallPwa() {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    await deferredPrompt.userChoice;
+    setDeferredPrompt(null);
+  }
 
   async function handleEnablePush() {
     try {
@@ -233,7 +252,8 @@ export default function App() {
     { id: 'chat', label: 'Messages', icon: MessageCircle },
     { id: 'store', label: 'Plans, Tokens & Receipts', icon: Crown },
     { id: 'profile', label: 'My Profile & Matrix', icon: User },
-    { id: 'support', label: 'Report Issue / Dispute', icon: LifeBuoy },
+    { id: 'support', label: 'Help, FAQ & Support', icon: LifeBuoy },
+    { id: 'legal', label: 'Download App & 18+ Terms', icon: Download },
     ...(user.isAdmin ? [{ id: 'admin', label: 'Admin Dashboard', icon: ShieldCheck }] : [])
   ];
 
@@ -345,8 +365,16 @@ export default function App() {
             <button
               className="btn btn-ghost btn-sm"
               style={{ padding: 6 }}
+              onClick={() => setTab('legal')}
+              title="Download App & 18+ Terms"
+            >
+              <Download size={17} />
+            </button>
+            <button
+              className="btn btn-ghost btn-sm"
+              style={{ padding: 6 }}
               onClick={() => setTab('support')}
-              title="Report Issue / Dispute"
+              title="Help, FAQ & Support"
             >
               <LifeBuoy size={17} />
             </button>
@@ -434,6 +462,14 @@ export default function App() {
             />
           )}
           {tab === 'support' && <SupportView user={user} showToast={showToast} />}
+          {tab === 'legal' && (
+            <LegalView
+              initialTab="download"
+              deferredPrompt={deferredPrompt}
+              onInstallPwa={handleInstallPwa}
+              showToast={showToast}
+            />
+          )}
           {tab === 'admin' && user.isAdmin && <AdminView showToast={showToast} />}
         </main>
       </div>

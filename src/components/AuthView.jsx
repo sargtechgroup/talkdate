@@ -61,6 +61,7 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
     screenName: '',
     fullName: '',
     email: '',
+    acceptedTerms: false,
     password: '',
     age: 28,
     location: 'Toronto, ON',
@@ -156,6 +157,10 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
   async function handleSignup(e) {
     e.preventDefault();
     setError('');
+    if (!form.acceptedTerms) {
+      setError('You must confirm you are 18+ and accept the Terms of Service, Payment Terms, and Privacy Policy.');
+      return;
+    }
     if (currentWords < minWords) {
       setError(`Please write at least ${minWords} words in your bio (currently ${currentWords}).`);
       setStep(2);
@@ -751,7 +756,24 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
                     onChange={(e) => setForm({ ...form, subscribeNow: e.target.checked })}
                     style={{ width: 18, height: 18 }}
                   />
-                  Activate $15.00 CAD/month membership now (Demo checkout — no real card charged)
+                  Activate $15.00 CAD/month membership now (or choose 1/3/6/12-month plans &amp; Tokens inside)
+                </label>
+
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: '0.84rem', cursor: 'pointer', color: 'var(--text-muted)' }}>
+                  <input
+                    type="checkbox"
+                    checked={form.acceptedTerms}
+                    onChange={(e) => setForm({ ...form, acceptedTerms: e.target.checked })}
+                    style={{ width: 18, height: 18, marginTop: 2 }}
+                    required
+                  />
+                  <span>
+                    I confirm I am <strong>18 years of age or older</strong> and agree to TalkDate&apos;s{' '}
+                    <a href="/terms" target="_blank" rel="noreferrer" style={{ color: '#e11d48', fontWeight: 600 }}>Terms of Service (18+)</a>,{' '}
+                    <a href="/payment-terms" target="_blank" rel="noreferrer" style={{ color: '#e11d48', fontWeight: 600 }}>Payment &amp; Token Terms</a>,{' '}
+                    <a href="/privacy" target="_blank" rel="noreferrer" style={{ color: '#e11d48', fontWeight: 600 }}>Privacy Policy</a>, and{' '}
+                    <a href="/community-guidelines" target="_blank" rel="noreferrer" style={{ color: '#e11d48', fontWeight: 600 }}>AI Safety &amp; Community Rules</a>.
+                  </span>
                 </label>
 
                 {currentWords < minWords && (
@@ -768,9 +790,9 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
                     type="submit"
                     className="btn btn-primary"
                     style={{ flex: 1 }}
-                    disabled={loading || currentWords < minWords}
+                    disabled={loading || currentWords < minWords || !form.acceptedTerms}
                   >
-                    {loading ? 'Creating Profile...' : 'Complete Sign Up & Join DateFinder'}
+                    {loading ? 'Creating Profile...' : 'Complete 18+ Sign Up & Join TalkDate'}
                   </button>
                 </div>
               </div>
