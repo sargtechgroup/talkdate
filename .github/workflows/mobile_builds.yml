@@ -45,8 +45,8 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug bundleRelease
-          cp app/build/outputs/apk/debug/app-debug.apk ../TalkDate-Android.apk
-          cp app/build/outputs/bundle/release/app-release.aab ../TalkDate-PlayStore.aab
+          cp app/build/outputs/apk/debug/*.apk ../TalkDate-Android.apk
+          cp app/build/outputs/bundle/release/*.aab ../TalkDate-PlayStore.aab
 
       - name: Publish Direct Download to GitHub Releases
         uses: softprops/action-gh-release@v2

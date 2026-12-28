@@ -71,7 +71,8 @@ export default function LegalView({ initialTab = 'tos', deferredPrompt, onInstal
               Direct 1-click <code>TalkDate-Android.apk</code> download with native Camera, Microphone &amp; Push Notifications for live Video Dating Events.
             </p>
             <a
-              href="https://github.com/sargtechgroup/talkdate/releases/latest/download/TalkDate-Android.apk"
+              href="/downloads/TalkDate-Android.apk"
+              download="TalkDate-Android.apk"
               className="btn btn-gold"
               style={{ marginTop: 'auto', textDecoration: 'none' }}
             >
