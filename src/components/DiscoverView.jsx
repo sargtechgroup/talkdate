@@ -145,6 +145,7 @@ export default function DiscoverView({ config, onOpenChat, showToast }) {
   const [profiles, setProfiles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedProfile, setSelectedProfile] = useState(null);
+  const [showFilters, setShowFilters] = useState(false);
   const [filters, setFilters] = useState({
     minAge: 18,
     maxAge: 60,
@@ -194,19 +195,26 @@ export default function DiscoverView({ config, onOpenChat, showToast }) {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'end', marginBottom: 18, flexWrap: 'wrap', gap: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
         <div>
-          <h2 style={{ fontSize: '1.9rem' }}>Discover Matches</h2>
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem' }}>
-            Ranked by your Compatibility Matrix — filter by Age, Location, Sex, Gender, and Hobbies.
+          <h2 style={{ fontSize: '1.75rem' }}>Discover Matches</h2>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+            Ranked by your Compatibility Matrix
           </p>
         </div>
-        <span className="badge badge-rose">
-          <SlidersHorizontal size={13} /> {profiles.length} Matches Shown
-        </span>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <button
+            className={`btn btn-sm ${showFilters ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setShowFilters((v) => !v)}
+          >
+            <SlidersHorizontal size={14} /> {showFilters ? 'Hide Filters' : 'Filters'}
+          </button>
+          <span className="badge badge-rose">{profiles.length} Matches</span>
+        </div>
       </div>
 
-      {/* Filter Bar */}
+      {/* Collapsible Filter Bar so matches appear immediately! */}
+      {showFilters && (
       <div className="filter-bar">
         <div className="field">
           <label>Min Age</label>
@@ -264,11 +272,18 @@ export default function DiscoverView({ config, onOpenChat, showToast }) {
           </select>
         </div>
         <div className="field" style={{ justifyContent: 'flex-end' }}>
-          <button className="btn btn-primary" onClick={() => loadProfiles(filters)}>
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              loadProfiles(filters);
+              setShowFilters(false);
+            }}
+          >
             Apply Filters
           </button>
         </div>
       </div>
+      )}
 
       {loading ? (
         <div className="card" style={{ textAlign: 'center', padding: 48, color: 'var(--text-muted)' }}>

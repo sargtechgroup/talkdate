@@ -325,31 +325,68 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className="main-area">
-        {/* Mobile Header */}
+        {/* Mobile Top Bar (Clean & Compact) */}
         <header className="mobile-topbar">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div className="brand" onClick={() => setTab('discover')}>
-              <div className="brand-icon" style={{ width: 34, height: 34 }}>
-                <Heart size={16} fill="#fff" color="#fff" />
-              </div>
-              <span className="serif">DateFinder</span>
+          <div className="brand" style={{ cursor: 'pointer' }} onClick={() => setTab('discover')}>
+            <div className="brand-icon" style={{ width: 32, height: 32 }}>
+              <Heart size={15} fill="#fff" color="#fff" />
             </div>
-            <button className="btn btn-ghost btn-sm" onClick={handleLogout}>
-              <LogOut size={15} />
+            <span className="serif" style={{ fontSize: '1.15rem' }}>TalkDate</span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ padding: '6px 10px', fontSize: '0.76rem' }}
+              onClick={() => setTab('store')}
+            >
+              🪙 {user.tokenBalance ?? 0}
+            </button>
+            <button
+              className="btn btn-ghost btn-sm"
+              style={{ padding: 6 }}
+              onClick={() => setTab('support')}
+              title="Report Issue / Dispute"
+            >
+              <LifeBuoy size={17} />
+            </button>
+            {user.isAdmin && (
+              <button
+                className="btn btn-gold btn-sm"
+                style={{ padding: '6px 10px', fontSize: '0.74rem' }}
+                onClick={() => setTab('admin')}
+              >
+                Admin
+              </button>
+            )}
+            <button className="btn btn-ghost btn-sm" style={{ padding: 6 }} onClick={handleLogout} title="Sign Out">
+              <LogOut size={16} />
             </button>
           </div>
-          <div className="mobile-nav-strip">
-            {navItems.map((item) => (
+        </header>
+
+        {/* Native-Style Mobile Bottom Tab Bar */}
+        <nav className="mobile-bottom-nav">
+          {[
+            { id: 'discover', label: 'Discover', icon: Compass },
+            { id: 'video', label: 'Video', icon: Video },
+            { id: 'chat', label: 'Chat', icon: MessageCircle },
+            { id: 'store', label: 'Plans', icon: Crown },
+            { id: 'profile', label: 'Profile', icon: User }
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
               <button
                 key={item.id}
-                className={`btn btn-sm ${tab === item.id ? 'btn-primary' : 'btn-secondary'}`}
+                className={`mobile-bottom-btn ${tab === item.id ? 'active' : ''}`}
                 onClick={() => setTab(item.id)}
               >
-                {item.label}
+                <Icon size={20} />
+                <span>{item.label}</span>
               </button>
-            ))}
-          </div>
-        </header>
+            );
+          })}
+        </nav>
 
         <main className="main-container">
           {tab === 'discover' && (

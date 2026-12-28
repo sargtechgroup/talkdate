@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Send, Smile, Lock, Crown, Sparkles, Video } from 'lucide-react';
+import { Send, Smile, Lock, Crown, Sparkles, Video, ArrowLeft } from 'lucide-react';
 import { apiRequest } from '../api.js';
 
 export default function ChatView({
@@ -14,9 +14,10 @@ export default function ChatView({
 }) {
   const [matches, setMatches] = useState([]);
   const [activePartner, setActivePartner] = useState(initialPartner || null);
+  const [mobileShowThread, setMobileShowThread] = useState(Boolean(initialPartner));
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
-  const [showEmojiTray, setShowEmojiTray] = useState(true);
+  const [showEmojiTray, setShowEmojiTray] = useState(false);
   const [selectedEmoji, setSelectedEmoji] = useState(null);
   const endRef = useRef(null);
 
@@ -152,7 +153,7 @@ export default function ChatView({
 
       <div className="chat-layout">
         {/* Sidebar */}
-        <div className="chat-sidebar">
+        <div className={`chat-sidebar ${mobileShowThread ? 'mobile-hidden' : ''}`}>
           <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-soft)', padding: '6px 8px' }}>
             MUTUAL MATCHES ({matches.length})
           </div>
@@ -164,7 +165,10 @@ export default function ChatView({
             matches.map((m) => (
               <button
                 key={m.id}
-                onClick={() => setActivePartner(m)}
+                onClick={() => {
+                  setActivePartner(m);
+                  setMobileShowThread(true);
+                }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -206,7 +210,7 @@ export default function ChatView({
         </div>
 
         {/* Thread */}
-        <div className="chat-thread">
+        <div className={`chat-thread ${!mobileShowThread ? 'mobile-hidden' : ''}`}>
           {!activePartner ? (
             <div style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-muted)' }}>
               Select a match to start chatting.
@@ -222,7 +226,16 @@ export default function ChatView({
                   justifyContent: 'space-between'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ padding: 6 }}
+                    onClick={() => setMobileShowThread(false)}
+                    title="Back to Matches"
+                  >
+                    <ArrowLeft size={18} />
+                  </button>
                   <img
                     src={activePartner.photos?.[0]}
                     alt={activePartner.screenName}

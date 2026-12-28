@@ -684,26 +684,35 @@ select option {
   50% { filter: brightness(1.18); }
 }
 
-/* Video Dating Stage */
+/* Video Dating Stage — FaceTime-style PiP + Clean Controls */
 .video-stage {
   position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 18px;
-  min-height: 430px;
+  gap: 16px;
+  min-height: 380px;
 }
 
 .video-tile {
   position: relative;
-  background: linear-gradient(145deg, #fff1f2, #f5f3ff);
+  background: linear-gradient(145deg, #1a1020, #2b1428);
+  color: #ffffff;
   border: 1.5px solid var(--border-strong);
   border-radius: 22px;
   overflow: hidden;
-  min-height: 360px;
+  min-height: 340px;
   display: flex;
   align-items: center;
   justify-content: center;
   box-shadow: var(--shadow);
+}
+
+.video-tile-local-pip {
+  position: relative;
+}
+
+.mobile-bottom-nav {
+  display: none;
 }
 
 .video-tile video {
@@ -795,33 +804,99 @@ select option {
   }
   .mobile-topbar {
     display: flex;
-    flex-direction: column;
-    gap: 10px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
     position: sticky;
     top: 0;
     z-index: 40;
-    background: rgba(255, 255, 255, 0.92);
+    background: rgba(255, 255, 255, 0.94);
     backdrop-filter: blur(14px);
     border-bottom: 1px solid var(--border);
-    padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
+    padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
   }
-  .mobile-nav-strip {
+  .mobile-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 50;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(16px);
+    border-top: 1px solid var(--border);
+    padding: 8px 6px calc(8px + env(safe-area-inset-bottom));
+    box-shadow: 0 -6px 24px rgba(31, 22, 38, 0.08);
+  }
+  .mobile-bottom-btn {
     display: flex;
-    gap: 6px;
-    overflow-x: auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--text-soft);
+    padding: 4px 2px;
+    border-radius: 10px;
+  }
+  .mobile-bottom-btn.active {
+    color: var(--primary);
+    font-weight: 700;
   }
   .main-container {
-    padding: 20px 16px 56px;
+    padding: 16px 14px 96px;
   }
-  .auth-layout,
-  .chat-layout,
-  .video-stage {
+  .auth-layout {
     grid-template-columns: 1fr;
+    padding: 20px 14px 40px;
+    gap: 20px;
   }
   .auth-hero {
     position: static;
   }
+  .feature-grid {
+    grid-template-columns: 1fr;
+  }
+  .chat-layout {
+    grid-template-columns: 1fr;
+    height: calc(100vh - 175px);
+  }
+  .chat-sidebar.mobile-hidden,
+  .chat-thread.mobile-hidden {
+    display: none;
+  }
+  /* FaceTime-style Picture-in-Picture on mobile! */
+  .video-stage {
+    display: block;
+    position: relative;
+    min-height: 360px;
+  }
+  .video-tile {
+    min-height: 360px;
+    height: 54vh;
+    max-height: 460px;
+  }
+  .video-tile-local-pip {
+    position: absolute !important;
+    top: 12px;
+    left: 12px;
+    width: 108px;
+    height: 146px !important;
+    min-height: 146px !important;
+    z-index: 15;
+    border-radius: 16px !important;
+    border: 2px solid #ffffff !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+  .video-tile-local-pip .video-label {
+    display: none;
+  }
   .form-grid {
+    grid-template-columns: 1fr;
+  }
+  .profiles-grid {
     grid-template-columns: 1fr;
   }
 }

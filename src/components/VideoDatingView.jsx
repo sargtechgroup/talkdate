@@ -189,6 +189,7 @@ export default function VideoDatingView({
   const [roomRoster, setRoomRoster] = useState([]);
   const [videoChatMessages, setVideoChatMessages] = useState([]);
   const [videoChatInput, setVideoChatInput] = useState('');
+  const [roomPanelTab, setRoomPanelTab] = useState('chat'); // 'chat' | 'roster'
   const videoChatEndRef = useRef(null);
 
   // Host custom event modal (with From → To schedule)
@@ -921,84 +922,12 @@ export default function VideoDatingView({
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button className="btn btn-primary" onClick={findNextMatch}>
               <RefreshCw size={15} />{' '}
-              {roomState === 'connected' ? 'Next Face-to-Face Date' : 'Find Face-to-Face Match'}
+              {roomState === 'connected' ? 'Next Date' : 'Find Match'}
             </button>
             <button className="btn btn-secondary" onClick={leaveEvent}>
-              <PhoneOff size={15} /> Leave Event
+              <PhoneOff size={15} /> Leave
             </button>
           </div>
-        </div>
-
-        {/* Live Users in This Room */}
-        <div className="card" style={{ padding: '14px 18px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: '0.92rem' }}>
-              <Users size={16} color="#e11d48" /> People Currently in This Event Room ({roomRoster.length})
-            </div>
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-soft)' }}>Live updates as members join</span>
-          </div>
-          {roomRoster.length === 0 ? (
-            <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Connecting to room roster...</div>
-          ) : (
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              {roomRoster.map((member) => {
-                const isMe = member.id === user.id;
-                const statusLabel =
-                  member.roomStatus === 'in_call'
-                    ? 'On Video Date'
-                    : member.roomStatus === 'waiting'
-                    ? 'Waiting for Match'
-                    : 'In Lobby';
-                const statusBadge =
-                  member.roomStatus === 'in_call'
-                    ? 'badge-rose'
-                    : member.roomStatus === 'waiting'
-                    ? 'badge-gold'
-                    : 'badge-emerald';
-                return (
-                  <div
-                    key={member.id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      padding: '8px 12px',
-                      borderRadius: 14,
-                      background: isMe ? '#fff1f2' : 'var(--bg-subtle)',
-                      border: isMe ? '1.5px solid #fecdd3' : '1px solid var(--border)'
-                    }}
-                  >
-                    <img
-                      src={member.photos?.[0] || 'https://images.unsplash.com/photo-1511367461989-f85a21fda167?auto=format&fit=crop&w=120&q=80'}
-                      alt={member.screenName}
-                      style={{ width: 34, height: 34, borderRadius: '50%', objectFit: 'cover' }}
-                    />
-                    <div>
-                      <div style={{ fontSize: '0.84rem', fontWeight: 700, lineHeight: 1.2 }}>
-                        @{member.screenName} {isMe ? '(You)' : ''}
-                      </div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-soft)' }}>
-                        {member.age} • {member.location}
-                      </div>
-                    </div>
-                    <span className={`badge ${statusBadge}`} style={{ fontSize: '0.68rem' }}>
-                      {statusLabel}
-                    </span>
-                    {!isMe && member.roomStatus !== 'in_call' && (
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        style={{ padding: '5px 10px', fontSize: '0.74rem' }}
-                        onClick={() => onRequestVideoDate?.(member.id, activeEvent.id)}
-                      >
-                        <Video size={12} /> Request Date
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
         </div>
 
         {aiWarning && (
@@ -1031,8 +960,8 @@ export default function VideoDatingView({
             </div>
           ))}
 
-          {/* Local Camera */}
-          <div className="video-tile">
+          {/* Local Camera (Picture-in-Picture corner on mobile!) */}
+          <div className="video-tile video-tile-local-pip">
             <video ref={localVideoRef} autoPlay muted playsInline />
             <div className="video-label">
               <Camera size={14} color="#10b981" /> You (@{user.screenName}) {usingVirtualCam ? '• Virtual Cam' : ''}
@@ -1198,68 +1127,147 @@ export default function VideoDatingView({
           )}
         </div>
 
-        {/* Live In-Call Text Chat (backup if voice has issues) */}
-        {roomState === 'connected' && partner && (
-          <div className="card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: '0.95rem' }}>
-                <MessageCircle size={17} color="#e11d48" /> Live Video Date Chat with @{partner.screenName}
-              </div>
-              <span style={{ fontSize: '0.76rem', color: 'var(--text-soft)' }}>
-                Great backup if voice is quiet • AI Moderated
-              </span>
-            </div>
-
-            <div
-              style={{
-                maxHeight: 190,
-                minHeight: 90,
-                overflowY: 'auto',
-                background: '#fffafb',
-                border: '1px solid var(--border)',
-                borderRadius: 14,
-                padding: 12,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8
-              }}
+        {/* Clean Tabbed Panel Below Video: Live Date Chat + People in Room */}
+        <div className="card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${roomPanelTab === 'chat' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setRoomPanelTab('chat')}
             >
-              {videoChatMessages.length === 0 ? (
-                <div style={{ fontSize: '0.84rem', color: 'var(--text-soft)', textAlign: 'center', margin: 'auto 0' }}>
-                  Say hi to @{partner.screenName} here if you can&apos;t hear audio or want to share a quick note!
+              <MessageCircle size={14} /> Live Date Chat ({videoChatMessages.length})
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${roomPanelTab === 'roster' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setRoomPanelTab('roster')}
+            >
+              <Users size={14} /> People in Room ({roomRoster.length})
+            </button>
+          </div>
+
+          {roomPanelTab === 'chat' ? (
+            roomState === 'connected' && partner ? (
+              <>
+                <div
+                  style={{
+                    maxHeight: 180,
+                    minHeight: 84,
+                    overflowY: 'auto',
+                    background: '#fffafb',
+                    border: '1px solid var(--border)',
+                    borderRadius: 14,
+                    padding: 12,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8
+                  }}
+                >
+                  {videoChatMessages.length === 0 ? (
+                    <div style={{ fontSize: '0.84rem', color: 'var(--text-soft)', textAlign: 'center', margin: 'auto 0' }}>
+                      Say hi to @{partner.screenName} here if audio is quiet!
+                    </div>
+                  ) : (
+                    videoChatMessages.map((m) => {
+                      const isMe = m.fromUserId === user.id;
+                      return (
+                        <div
+                          key={m.id}
+                          className={`msg-bubble ${isMe ? 'me' : 'them'}`}
+                          style={{ padding: '8px 13px', fontSize: '0.88rem' }}
+                        >
+                          <div style={{ fontSize: '0.7rem', opacity: 0.8, marginBottom: 2, fontWeight: 700 }}>
+                            @{m.fromScreenName}
+                          </div>
+                          <div>{m.text}</div>
+                        </div>
+                      );
+                    })
+                  )}
+                  <div ref={videoChatEndRef} />
                 </div>
+
+                <form onSubmit={handleSendVideoChat} style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    placeholder={`Message @${partner.screenName}...`}
+                    value={videoChatInput}
+                    onChange={(e) => setVideoChatInput(e.target.value)}
+                  />
+                  <button type="submit" className="btn btn-primary btn-sm">
+                    <Send size={15} /> Send
+                  </button>
+                </form>
+              </>
+            ) : (
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', padding: '8px 4px' }}>
+                Connect with a partner (or tap <strong>People in Room</strong> to request a direct video date) to start live in-call chat.
+              </div>
+            )
+          ) : (
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              {roomRoster.length === 0 ? (
+                <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Connecting to room roster...</div>
               ) : (
-                videoChatMessages.map((m) => {
-                  const isMe = m.fromUserId === user.id;
+                roomRoster.map((member) => {
+                  const isMe = member.id === user.id;
+                  const statusLabel =
+                    member.roomStatus === 'in_call'
+                      ? 'On Video Date'
+                      : member.roomStatus === 'waiting'
+                      ? 'Waiting'
+                      : 'In Lobby';
+                  const statusBadge =
+                    member.roomStatus === 'in_call'
+                      ? 'badge-rose'
+                      : member.roomStatus === 'waiting'
+                      ? 'badge-gold'
+                      : 'badge-emerald';
                   return (
                     <div
-                      key={m.id}
-                      className={`msg-bubble ${isMe ? 'me' : 'them'}`}
-                      style={{ padding: '8px 13px', fontSize: '0.88rem' }}
+                      key={member.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        padding: '8px 12px',
+                        borderRadius: 14,
+                        background: isMe ? '#fff1f2' : 'var(--bg-subtle)',
+                        border: isMe ? '1.5px solid #fecdd3' : '1px solid var(--border)'
+                      }}
                     >
-                      <div style={{ fontSize: '0.7rem', opacity: 0.8, marginBottom: 2, fontWeight: 700 }}>
-                        @{m.fromScreenName}
+                      <img
+                        src={member.photos?.[0] || 'https://images.unsplash.com/photo-1511367461989-f85a21fda167?auto=format&fit=crop&w=120&q=80'}
+                        alt={member.screenName}
+                        style={{ width: 34, height: 34, borderRadius: '50%', objectFit: 'cover' }}
+                      />
+                      <div>
+                        <div style={{ fontSize: '0.84rem', fontWeight: 700, lineHeight: 1.2 }}>
+                          @{member.screenName} {isMe ? '(You)' : ''}
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-soft)' }}>
+                          {member.age} • {member.location}
+                        </div>
                       </div>
-                      <div>{m.text}</div>
+                      <span className={`badge ${statusBadge}`} style={{ fontSize: '0.68rem' }}>
+                        {statusLabel}
+                      </span>
+                      {!isMe && member.roomStatus !== 'in_call' && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          style={{ padding: '5px 10px', fontSize: '0.74rem' }}
+                          onClick={() => onRequestVideoDate?.(member.id, activeEvent.id)}
+                        >
+                          <Video size={12} /> Request
+                        </button>
+                      )}
                     </div>
                   );
                 })
               )}
-              <div ref={videoChatEndRef} />
             </div>
-
-            <form onSubmit={handleSendVideoChat} style={{ display: 'flex', gap: 8 }}>
-              <input
-                placeholder={`Type a live message to @${partner.screenName}...`}
-                value={videoChatInput}
-                onChange={(e) => setVideoChatInput(e.target.value)}
-              />
-              <button type="submit" className="btn btn-primary btn-sm">
-                <Send size={15} /> Send
-              </button>
-            </form>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     );
   }
