@@ -107,6 +107,7 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
+      const startedAt = Date.now();
       try {
         const cfg = await apiRequest('/api/config');
         setConfig(cfg);
@@ -118,7 +119,6 @@ export default function App() {
         try {
           const me = await apiRequest('/api/auth/me');
           setUser(me.user);
-          // Fulfill Stripe checkout redirect if returning from Stripe
           const params = new URLSearchParams(window.location.search);
           const stripeSessionId = params.get('stripe_session_id');
           if (stripeSessionId) {
@@ -137,6 +137,10 @@ export default function App() {
         } catch {
           setToken('');
         }
+      }
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < 650) {
+        await new Promise((r) => setTimeout(r, 650 - elapsed));
       }
       setCheckingAuth(false);
     })();
@@ -210,8 +214,27 @@ export default function App() {
 
   if (checkingAuth) {
     return (
-      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--text-muted)' }}>
-        Loading DateFinder...
+      <div className="splash-screen">
+        <div className="splash-card">
+          <div className="splash-logo">
+            <Heart size={40} fill="#ffffff" color="#ffffff" />
+          </div>
+          <h1 className="serif" style={{ fontSize: '2.15rem', marginTop: 18 }}>
+            TalkDate
+          </h1>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem', marginTop: 4 }}>
+            Real Connections • Matrix Matching • Live Video
+          </p>
+          <div className="splash-progress">
+            <div className="splash-progress-fill" />
+          </div>
+          <div style={{ marginTop: 14, fontSize: '0.78rem', color: 'var(--text-soft)', fontWeight: 600 }}>
+            Preparing your matches &amp; live video rooms...
+          </div>
+        </div>
+        <div className="splash-footer">
+          &copy; {new Date().getFullYear()} <strong>Sarg Tech Group</strong> • 19+ Adults Only
+        </div>
       </div>
     );
   }
