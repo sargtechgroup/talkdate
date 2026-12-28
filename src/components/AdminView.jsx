@@ -13,7 +13,10 @@ import {
   Globe,
   Scale,
   FileWarning,
-  Gift
+  Gift,
+  Eye,
+  Printer,
+  X
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
 
@@ -25,6 +28,22 @@ export default function AdminView({ showToast }) {
   const [grantUser, setGrantUser] = useState(null);
   const [grantTokens, setGrantTokens] = useState(100);
   const [grantPlanId, setGrantPlanId] = useState('');
+  const [dossier, setDossier] = useState(null);
+  const [loadingDossier, setLoadingDossier] = useState(false);
+
+  async function openMemberDossier(userIdOrHandle) {
+    if (!userIdOrHandle) return;
+    setLoadingDossier(true);
+    try {
+      const clean = encodeURIComponent(String(userIdOrHandle).replace(/^@/, ''));
+      const res = await apiRequest(`/api/admin/users/${clean}/activity`);
+      setDossier(res);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setLoadingDossier(false);
+    }
+  }
 
   async function loadOverview() {
     setLoading(true);
@@ -328,6 +347,9 @@ export default function AdminView({ showToast }) {
                   </td>
                   <td style={{ padding: 8, textAlign: 'right' }}>
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                      <button className="btn btn-secondary btn-sm" onClick={() => openMemberDossier(m.id)}>
+                        <Eye size={13} /> Comments &amp; Videos
+                      </button>
                       <button className="btn btn-gold btn-sm" onClick={() => setGrantUser(m)}>
                         <Gift size={13} /> Tokens / Plan
                       </button>
@@ -515,7 +537,15 @@ export default function AdminView({ showToast }) {
                         ))}
                       </div>
                     )}
-                    <div style={{ display: 'flex', gap: 8 }}>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      {i.reportedScreenName && (
+                        <button
+                          className="btn btn-gold btn-sm"
+                          onClick={() => openMemberDossier(i.reportedScreenName)}
+                        >
+                          <Eye size={13} /> Inspect {i.reportedScreenName}
+                        </button>
+                      )}
                       <button className="btn btn-secondary btn-sm" onClick={() => handleIssueStatus(i.id, 'Under Review')}>
                         Under Review
                       </button>
@@ -560,6 +590,129 @@ export default function AdminView({ showToast }) {
                   </div>
                 ))}
               </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Member Comments & Participated Videos Dossier Modal */}
+      {(dossier || loadingDossier) && (
+        <div className="modal-backdrop" onClick={() => setDossier(null)}>
+          <div className="modal-card" style={{ maxWidth: 780 }} onClick={(e) => e.stopPropagation()}>
+            {loadingDossier && !dossier ? (
+              <div style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
+                Loading member comments &amp; participated videos...
+              </div>
+            ) : (
+              dossier && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 12 }}>
+                    <div>
+                      <span className="badge badge-rose" style={{ marginBottom: 6 }}>MEMBER ACTIVITY &amp; EVIDENCE DOSSIER</span>
+                      <h3 style={{ fontSize: '1.45rem' }}>
+                        @{dossier.member.screenName} ({dossier.member.fullName})
+                      </h3>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                        {dossier.member.email} • IP: {dossier.member.lastIp} • {dossier.member.location}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button className="btn btn-primary btn-sm" onClick={() => window.print()}>
+                        <Printer size={14} /> Export / Print Report
+                      </button>
+                      <button className="btn btn-secondary btn-sm" onClick={() => setDossier(null)}>
+                        <X size={15} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Flagged / Bad Comments */}
+                  <div>
+                    <h4 style={{ marginBottom: 8, color: '#be123c' }}>
+                      Flagged / Blocked Comments ({dossier.flaggedComments.length})
+                    </h4>
+                    {dossier.flaggedComments.length === 0 ? (
+                      <div className="soft-panel" style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                        No flagged comments for this user.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {dossier.flaggedComments.map((f) => (
+                          <div key={f.id} className="soft-panel" style={{ fontSize: '0.84rem', borderColor: '#fecdd3' }}>
+                            <span className="badge badge-rose" style={{ marginRight: 8 }}>{f.category}</span>
+                            <strong style={{ color: '#be123c' }}>&ldquo;{f.text}&rdquo;</strong>
+                            <div style={{ fontSize: '0.74rem', color: 'var(--text-soft)', marginTop: 4 }}>
+                              {f.context} • {new Date(f.createdAt).toLocaleString()}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Participated 7-Day Video Dates */}
+                  <div>
+                    <h4 style={{ marginBottom: 8 }}>
+                      7-Day Video Dates Participated In ({dossier.participatedVideos.length})
+                    </h4>
+                    {dossier.participatedVideos.length === 0 ? (
+                      <div className="soft-panel" style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                        No video dates recorded in the last 7 days.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        {dossier.participatedVideos.map((rec) => (
+                          <div key={rec.id} className="soft-panel" style={{ fontSize: '0.84rem' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                              <strong>{rec.eventTitle} ({rec.participants.join(' & ')})</strong>
+                              <span style={{ fontSize: '0.74rem', color: 'var(--text-soft)' }}>
+                                {new Date(rec.startedAt).toLocaleString()}
+                              </span>
+                            </div>
+                            {(rec.snapshots || []).length > 0 && (
+                              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0' }}>
+                                {rec.snapshots.map((s, idx) => (
+                                  <img key={idx} src={s.frame} alt="Video snapshot" style={{ width: 104, height: 78, borderRadius: 8, objectFit: 'cover' }} />
+                                ))}
+                              </div>
+                            )}
+                            {(rec.chatTranscript || []).length > 0 && (
+                              <div style={{ background: '#fff', padding: 8, borderRadius: 8, fontSize: '0.78rem' }}>
+                                {rec.chatTranscript.map((c, idx) => (
+                                  <div key={idx}><strong>{c.from}:</strong> {c.text}</div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Recent Sent Comments & Messages */}
+                  <div>
+                    <h4 style={{ marginBottom: 8 }}>
+                      Sent Messages &amp; Comments ({dossier.comments.length})
+                    </h4>
+                    {dossier.comments.length === 0 ? (
+                      <div className="soft-panel" style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                        No sent messages yet.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
+                        {dossier.comments.map((c) => (
+                          <div key={c.id} className="soft-panel" style={{ fontSize: '0.83rem', padding: '8px 12px' }}>
+                            <div>{c.text}</div>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--text-soft)', marginTop: 2 }}>
+                              {c.context} • {new Date(c.createdAt).toLocaleString()}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )
             )}
           </div>
         </div>

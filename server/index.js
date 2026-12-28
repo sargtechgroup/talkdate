@@ -1131,6 +1131,76 @@ app.post('/api/admin/users/:userId/suspend', authMiddleware, adminMiddleware, (r
   res.json({ userId: target.id, suspended: target.suspended });
 });
 
+// Admin: Get full dossier of all comments/messages & 7-day video dates a specific user participated in
+app.get('/api/admin/users/:userId/activity', authMiddleware, adminMiddleware, (req, res) => {
+  const db = loadDb();
+  const target = db.users.find(
+    (u) =>
+      u.id === req.params.userId ||
+      u.screenName.toLowerCase() === String(req.params.userId || '').replace(/^@/, '').toLowerCase()
+  );
+  if (!target) return res.status(404).json({ error: 'Member not found.' });
+
+  const handle = `@${target.screenName}`;
+  const usersById = new Map(db.users.map((u) => [u.id, u]));
+
+  const chatComments = (db.messages || [])
+    .filter((m) => m.from === target.id)
+    .map((m) => {
+      const toUser = usersById.get(m.to);
+      return {
+        id: m.id,
+        context: `Chat with @${toUser?.screenName || m.to}`,
+        text: m.text || (m.emoji ? `[Emoji: ${m.emoji.symbol} ${m.emoji.label}]` : ''),
+        createdAt: m.createdAt
+      };
+    });
+
+  const participatedVideos = (db.videoRecordings || []).filter(
+    (r) => (r.participantIds || []).includes(target.id) || (r.participants || []).includes(handle)
+  );
+
+  const videoComments = [];
+  for (const rec of participatedVideos) {
+    for (const c of rec.chatTranscript || []) {
+      if (c.from === handle) {
+        videoComments.push({
+          id: `${rec.id}-${c.at}`,
+          context: `Video Date (${rec.eventTitle})`,
+          text: c.text,
+          createdAt: c.at
+        });
+      }
+    }
+  }
+
+  const flaggedComments = (db.flaggedMessages || []).filter(
+    (f) => f.userId === target.id || f.screenName === handle
+  );
+
+  const relatedIssues = (db.issues || []).filter(
+    (i) =>
+      i.reporterId === target.id ||
+      (i.reportedScreenName && i.reportedScreenName.replace(/^@/, '').toLowerCase() === target.screenName.toLowerCase())
+  );
+
+  res.json({
+    member: {
+      id: target.id,
+      screenName: target.screenName,
+      fullName: target.fullName,
+      email: target.email,
+      lastIp: target.lastIp || 'unknown',
+      location: target.location,
+      suspended: Boolean(target.suspended)
+    },
+    comments: [...chatComments, ...videoComments].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)),
+    flaggedComments,
+    participatedVideos,
+    relatedIssues
+  });
+});
+
 // Serve built frontend in production
 const distPath = path.join(__dirname, '..', 'dist');
 if (fs.existsSync(distPath)) {
