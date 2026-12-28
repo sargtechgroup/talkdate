@@ -13,6 +13,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
+      id-token: write
       contents: read
 
     steps:
@@ -29,6 +30,23 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+
+      - name: Login to Azure to detect live TalkDate hostname
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_1E478D94872A4527958F7002EBDD3805 }}
+          tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_79A9E105352A4AC8A1390315CE5372D1 }}
+          subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_48867A0B2C394E4F9F8BAB3B6132B004 }}
+
+      - name: Detect exact Azure Web App URL for Android APK
+        run: |
+          RG=$(az webapp list --query "[?name=='talkdate'].resourceGroup | [0]" -o tsv || true)
+          RG=${RG:-rg-talkdate}
+          HOST=$(az webapp show --name talkdate --resource-group "$RG" --query defaultHostName -o tsv || true)
+          if [ -n "$HOST" ]; then
+            echo "Detected live Azure API host: https://${HOST}"
+            echo "VITE_API_URL=https://${HOST}" >> "$GITHUB_ENV"
+          fi
 
       - name: Install dependencies and build frontend
         run: |

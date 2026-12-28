@@ -15,8 +15,9 @@ function isNativeApp() {
 
 export function getApiBase() {
   const configured = import.meta.env?.VITE_API_URL?.replace(/\/$/, '') || '';
-  if (configured) return configured;
-  if (isNativeApp()) return DEFAULT_NATIVE_API;
+  if (isNativeApp()) {
+    return configured || DEFAULT_NATIVE_API;
+  }
   return '';
 }
 

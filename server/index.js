@@ -49,7 +49,13 @@ const MIN_BIO_WORDS = 500;
 const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
 
 const app = express();
-app.use(cors());
+app.use(
+  cors({
+    origin: true,
+    credentials: true,
+    allowedHeaders: ['Content-Type', 'Authorization']
+  })
+);
 
 // Stripe Webhook requires raw body before express.json()
 app.post('/api/billing/stripe-webhook', express.raw({ type: 'application/json' }), (req, res) => {
