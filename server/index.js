@@ -940,6 +940,94 @@ app.post('/api/billing/emoji-pack', authMiddleware, (req, res) => {
   res.json({ user: sanitizeSelfUser(user), pack });
 });
 
+// ── Post-Speed-Date Video Questionnaire & Mutual Connect Logic ─────────────
+app.post('/api/video-dates/questionnaire', authMiddleware, (req, res) => {
+  const {
+    roomId,
+    partnerId,
+    wantToConnect = false,
+    chemistryRating = 5,
+    respectful = 'Yes',
+    highlights = [],
+    note = ''
+  } = req.body || {};
+
+  if (!roomId || !partnerId) {
+    return res.status(400).json({ error: 'roomId and partnerId are required.' });
+  }
+
+  const db = loadDb();
+  const me = req.user;
+  const partner = db.users.find((u) => u.id === partnerId);
+  if (!partner) return res.status(404).json({ error: 'Partner not found.' });
+
+  db.videoQuestionnaires = db.videoQuestionnaires || [];
+  // Upsert my questionnaire for this room
+  const existingIdx = db.videoQuestionnaires.findIndex(
+    (q) => q.roomId === roomId && q.userId === me.id
+  );
+  const entry = {
+    id: `vq-${uuidv4().slice(0, 8)}`,
+    roomId,
+    userId: me.id,
+    partnerId,
+    wantToConnect: Boolean(wantToConnect),
+    chemistryRating: Number(chemistryRating) || 5,
+    respectful,
+    highlights: Array.isArray(highlights) ? highlights : [],
+    note: String(note || '').slice(0, 400),
+    createdAt: new Date().toISOString()
+  };
+  if (existingIdx >= 0) db.videoQuestionnaires[existingIdx] = entry;
+  else db.videoQuestionnaires.unshift(entry);
+
+  // Check if partner ALSO submitted wantToConnect: true for this room
+  const partnerEntry = db.videoQuestionnaires.find(
+    (q) => q.roomId === roomId && q.userId === partnerId && q.partnerId === me.id
+  );
+
+  let mutualMatch = false;
+  if (entry.wantToConnect && partnerEntry?.wantToConnect) {
+    mutualMatch = true;
+    // Create permanent Mutual Match in db.likes so they can chat & send Paid Emojis!
+    const existsA = db.likes.some((l) => l.from === me.id && l.to === partnerId);
+    const existsB = db.likes.some((l) => l.from === partnerId && l.to === me.id);
+    if (!existsA) db.likes.push({ from: me.id, to: partnerId, createdAt: new Date().toISOString() });
+    if (!existsB) db.likes.push({ from: partnerId, to: me.id, createdAt: new Date().toISOString() });
+
+    const matchForMe = calculateMatchPotential(me, partner);
+    const matchForPartner = calculateMatchPotential(partner, me);
+
+    // Notify BOTH users live via WebSocket & Push Notification!
+    sendToUserWs(partnerId, {
+      type: 'video_questionnaire_mutual_match',
+      roomId,
+      partner: sanitizePublicUser(me),
+      matchPotential: matchForPartner
+    });
+    sendToUserWs(me.id, {
+      type: 'video_questionnaire_mutual_match',
+      roomId,
+      partner: sanitizePublicUser(partner),
+      matchPotential: matchForMe
+    });
+    sendPushToUser(partnerId, {
+      title: `💘 Mutual Speed-Date Match with @${me.screenName}!`,
+      body: `You both clicked YES after your video date! Open TalkDate to start chatting.`,
+      tag: `vmatch-${roomId}`
+    });
+  }
+
+  saveDb(db);
+  res.json({
+    saved: true,
+    wantToConnect: entry.wantToConnect,
+    partnerAnswered: Boolean(partnerEntry),
+    mutualMatch,
+    partner: mutualMatch ? sanitizePublicUser(partner) : null
+  });
+});
+
 // ── User Safety Issues (With Proof Upload) & 7-Day Video Date Archive ──────
 app.get('/api/video-recordings/mine', authMiddleware, (req, res) => {
   const db = loadDb();

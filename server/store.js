@@ -129,6 +129,7 @@ function createInitialDb() {
     disputes: [],
     bannedIps: [],
     videoRecordings: [],
+    videoQuestionnaires: [],
     vapidKeys: null
   };
 }
@@ -215,6 +216,10 @@ function migrateDbIfNeeded(db) {
   }
   if (!Array.isArray(db.videoRecordings)) {
     db.videoRecordings = [];
+    changed = true;
+  }
+  if (!Array.isArray(db.videoQuestionnaires)) {
+    db.videoQuestionnaires = [];
     changed = true;
   }
 

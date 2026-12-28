@@ -19,9 +19,20 @@ import {
   ShieldAlert,
   CalendarClock,
   Send,
-  MessageCircle
+  MessageCircle,
+  Star,
+  ClipboardCheck
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
+
+const POST_DATE_TAGS = [
+  'Great Conversation',
+  'Made Me Laugh',
+  'Strong Chemistry',
+  'Kind & Respectful',
+  'Shared Hobbies',
+  'Would Meet In Person'
+];
 
 const ICE_CONFIG = {
   iceServers: [
@@ -162,6 +173,7 @@ export default function VideoDatingView({
   onRequestVideoDate,
   pendingDirectSession,
   onConsumeDirectSession,
+  onOpenChat,
   onGoToStore,
   showToast
 }) {
@@ -191,6 +203,70 @@ export default function VideoDatingView({
   const [videoChatInput, setVideoChatInput] = useState('');
   const [roomPanelTab, setRoomPanelTab] = useState('chat'); // 'chat' | 'roster'
   const videoChatEndRef = useRef(null);
+
+  // Post-Speed-Date Questionnaire state
+  const [questionnaireTarget, setQuestionnaireTarget] = useState(null); // { roomId, partner, matchPotential }
+  const [qWantConnect, setQWantConnect] = useState(null); // true | false
+  const [qRating, setQRating] = useState(5);
+  const [qRespectful, setQRespectful] = useState('Yes');
+  const [qTags, setQTags] = useState([]);
+  const [qNote, setQNote] = useState('');
+  const [qSubmitting, setQSubmitting] = useState(false);
+  const [mutualMatchBanner, setMutualMatchBanner] = useState(null); // { partner, matchPotential }
+
+  const partnerRef = useRef(null);
+  const partnerMatchRef = useRef(null);
+  useEffect(() => {
+    partnerRef.current = partner;
+    partnerMatchRef.current = partnerMatch;
+  }, [partner, partnerMatch]);
+
+  function openPostDateQuestionnaire(forRoomId, forPartner, forMatch) {
+    if (!forRoomId || !forPartner) return;
+    setQuestionnaireTarget({ roomId: forRoomId, partner: forPartner, matchPotential: forMatch });
+    setQWantConnect(null);
+    setQRating(5);
+    setQRespectful('Yes');
+    setQTags([]);
+    setQNote('');
+  }
+
+  async function handleSubmitQuestionnaire(e) {
+    e.preventDefault();
+    if (!questionnaireTarget || qWantConnect === null) {
+      showToast('Please select Yes or No on whether you want to connect!');
+      return;
+    }
+    setQSubmitting(true);
+    try {
+      const res = await apiRequest('/api/video-dates/questionnaire', {
+        method: 'POST',
+        body: JSON.stringify({
+          roomId: questionnaireTarget.roomId,
+          partnerId: questionnaireTarget.partner.id,
+          wantToConnect: qWantConnect,
+          chemistryRating: qRating,
+          respectful: qRespectful,
+          highlights: qTags,
+          note: qNote
+        })
+      });
+      const finishedPartner = questionnaireTarget.partner;
+      const finishedMatch = questionnaireTarget.matchPotential;
+      setQuestionnaireTarget(null);
+      if (res.mutualMatch) {
+        setMutualMatchBanner({ partner: finishedPartner, matchPotential: finishedMatch });
+      } else if (qWantConnect) {
+        showToast(`Saved! If @${finishedPartner.screenName} also chooses Yes, you'll be connected in Messages!`);
+      } else {
+        showToast('Feedback saved. Ready for your next speed date!');
+      }
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setQSubmitting(false);
+    }
+  }
 
   // Host custom event modal (with From → To schedule)
   const [showHostModal, setShowHostModal] = useState(false);
@@ -319,7 +395,16 @@ export default function VideoDatingView({
   useEffect(() => {
     if (roomState !== 'connected') return;
     const timer = setInterval(() => {
-      setTimeLeft((t) => (t > 0 ? t - 1 : 0));
+      setTimeLeft((t) => {
+        if (t <= 1) {
+          // Round timer finished! Trigger the Post-Speed-Date Questionnaire
+          if (roomIdRef.current && partnerRef.current) {
+            openPostDateQuestionnaire(roomIdRef.current, partnerRef.current, partnerMatchRef.current);
+          }
+          return 0;
+        }
+        return t - 1;
+      });
     }, 1000);
     return () => clearInterval(timer);
   }, [roomState]);
@@ -600,6 +685,12 @@ export default function VideoDatingView({
   useEffect(() => {
     if (!subscribeWs) return;
     const unsubscribe = subscribeWs((msg) => {
+      if (msg.type === 'video_questionnaire_mutual_match' && msg.partner) {
+        setMutualMatchBanner({ partner: msg.partner, matchPotential: msg.matchPotential });
+        showToast(`💘 Mutual Speed-Date Match with @${msg.partner.screenName}! You can now chat!`);
+        return;
+      }
+
       if (msg.type === 'lobby_update') {
         if (Array.isArray(msg.roster)) {
           setRoomRoster(msg.roster);
@@ -721,11 +812,18 @@ export default function VideoDatingView({
               }
             }
           } else if (msg.type === 'partner_left') {
+            const prevRoom = roomIdRef.current;
+            const prevPartner = partnerRef.current;
+            const prevMatch = partnerMatchRef.current;
             closePeerConnection();
             roomIdRef.current = null;
             setPartner(null);
             setRoomState('lobby');
-            showToast('Your video date partner left. Click "Find Face-to-Face Match" for your next date!');
+            if (prevRoom && prevPartner) {
+              openPostDateQuestionnaire(prevRoom, prevPartner, prevMatch);
+            } else {
+              showToast('Your video date ended. Ready for your next date!');
+            }
           } else if (msg.type === 'video_reaction') {
             const id = `${Date.now()}-${Math.random()}`;
             const left = 18 + Math.random() * 64;
@@ -762,8 +860,27 @@ export default function VideoDatingView({
     sendWs({ type: 'join_event', eventId: evt.id });
   }
 
+  function finishRoundAndRate() {
+    if (roomIdRef.current && partnerRef.current) {
+      const rId = roomIdRef.current;
+      const p = partnerRef.current;
+      const pm = partnerMatchRef.current;
+      closePeerConnection();
+      roomIdRef.current = null;
+      setPartner(null);
+      setRoomState('lobby');
+      sendWs({ type: 'leave_room' });
+      if (activeEvent) sendWs({ type: 'join_event', eventId: activeEvent.id });
+      openPostDateQuestionnaire(rId, p, pm);
+    }
+  }
+
   function findNextMatch() {
     if (!activeEvent) return;
+    if (roomState === 'connected' && roomIdRef.current && partnerRef.current) {
+      finishRoundAndRate();
+      return;
+    }
     setRoomState('waiting');
     setPartner(null);
     closePeerConnection();
@@ -921,8 +1038,8 @@ export default function VideoDatingView({
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button className="btn btn-primary" onClick={findNextMatch}>
-              <RefreshCw size={15} />{' '}
-              {roomState === 'connected' ? 'Next Date' : 'Find Match'}
+              {roomState === 'connected' ? <ClipboardCheck size={15} /> : <RefreshCw size={15} />}{' '}
+              {roomState === 'connected' ? 'End Date & Rate Match' : 'Find Match'}
             </button>
             <button className="btn btn-secondary" onClick={leaveEvent}>
               <PhoneOff size={15} /> Leave
@@ -1268,6 +1385,183 @@ export default function VideoDatingView({
             </div>
           )}
         </div>
+
+        {/* Post-Speed-Date Questionnaire Modal */}
+        {questionnaireTarget && (
+          <div className="modal-backdrop">
+            <form
+              className="modal-card"
+              style={{ maxWidth: 500 }}
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={handleSubmitQuestionnaire}
+            >
+              <div style={{ textAlign: 'center', marginBottom: 16 }}>
+                <span className="badge badge-rose" style={{ marginBottom: 8 }}>
+                  <ClipboardCheck size={13} /> POST-SPEED-DATE QUESTIONNAIRE
+                </span>
+                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 10 }}>
+                  <img
+                    src={
+                      questionnaireTarget.partner?.photos?.[0] ||
+                      'https://images.unsplash.com/photo-1511367461989-f85a21fda167?auto=format&fit=crop&w=200&q=80'
+                    }
+                    alt={questionnaireTarget.partner?.screenName}
+                    style={{ width: 74, height: 74, borderRadius: '50%', objectFit: 'cover', border: '3px solid #e11d48' }}
+                  />
+                </div>
+                <h3 style={{ fontSize: '1.4rem' }}>
+                  How was your video date with @{questionnaireTarget.partner?.screenName}?
+                </h3>
+                <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                  If you BOTH choose <strong>Yes, Connect</strong>, you&apos;ll unlock 1-on-1 Messages immediately!
+                </p>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="field">
+                  <label>1. Would you like to match &amp; connect with @{questionnaireTarget.partner?.screenName}?</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <button
+                      type="button"
+                      className={`btn ${qWantConnect === true ? 'btn-primary' : 'btn-secondary'}`}
+                      onClick={() => setQWantConnect(true)}
+                    >
+                      💘 Yes, Connect!
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${qWantConnect === false ? 'btn-gold' : 'btn-secondary'}`}
+                      onClick={() => setQWantConnect(false)}
+                    >
+                      👋 Not a Match
+                    </button>
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label>2. Chemistry &amp; Conversation Rating ({qRating}/5 Stars)</label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        className={`btn btn-sm ${qRating >= n ? 'btn-gold' : 'btn-secondary'}`}
+                        onClick={() => setQRating(n)}
+                      >
+                        <Star size={14} fill={qRating >= n ? '#fff' : 'none'} /> {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label>3. Did they feel authentic &amp; respectful?</label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    {['Yes', 'Somewhat', 'No'].map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        className={`chip ${qRespectful === opt ? 'selected' : ''}`}
+                        onClick={() => setQRespectful(opt)}
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label>4. What stood out most? (Select any)</label>
+                  <div className="chip-grid">
+                    {POST_DATE_TAGS.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        className={`chip ${qTags.includes(tag) ? 'selected' : ''}`}
+                        onClick={() =>
+                          setQTags((prev) => (prev.includes(tag) ? prev.filter((x) => x !== tag) : [...prev, tag]))
+                        }
+                      >
+                        {tag}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label>5. Optional Private Note</label>
+                  <input
+                    placeholder="Anything you'd like to remember about this date?"
+                    value={qNote}
+                    onChange={(e) => setQNote(e.target.value)}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', gap: 10 }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setQuestionnaireTarget(null)}
+                  >
+                    Skip
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    style={{ flex: 1 }}
+                    disabled={qSubmitting || qWantConnect === null}
+                  >
+                    {qSubmitting ? 'Saving...' : 'Submit Questionnaire'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {/* Mutual Speed-Date Match Celebration Modal */}
+        {mutualMatchBanner && (
+          <div className="modal-backdrop" onClick={() => setMutualMatchBanner(null)}>
+            <div className="modal-card" style={{ maxWidth: 440, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+              <span className="badge badge-emerald" style={{ marginBottom: 10 }}>
+                💘 IT&apos;S A MUTUAL SPEED-DATE MATCH!
+              </span>
+              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
+                <img
+                  src={
+                    mutualMatchBanner.partner?.photos?.[0] ||
+                    'https://images.unsplash.com/photo-1511367461989-f85a21fda167?auto=format&fit=crop&w=200&q=80'
+                  }
+                  alt={mutualMatchBanner.partner?.screenName}
+                  style={{ width: 92, height: 92, borderRadius: '50%', objectFit: 'cover', border: '3px solid #059669' }}
+                />
+              </div>
+              <h3 style={{ fontSize: '1.55rem', marginBottom: 6 }}>
+                You &amp; @{mutualMatchBanner.partner?.screenName} Both Said YES!
+              </h3>
+              <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginBottom: 20 }}>
+                You are now officially connected! Start chatting, send Paid Emojis, or plan your next date.
+              </p>
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setMutualMatchBanner(null)}>
+                  Keep Video Dating
+                </button>
+                <button
+                  className="btn btn-primary"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    const p = mutualMatchBanner.partner;
+                    setMutualMatchBanner(null);
+                    leaveEvent();
+                    onOpenChat?.(p);
+                  }}
+                >
+                  <MessageCircle size={15} /> Start Chatting
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }

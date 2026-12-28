@@ -447,6 +447,7 @@ export default function App() {
               onRequestVideoDate={sendVideoDateRequest}
               pendingDirectSession={pendingDirectSession}
               onConsumeDirectSession={() => setPendingDirectSession(null)}
+              onOpenChat={openChatWith}
               onGoToStore={() => setTab('store')}
               showToast={showToast}
             />
