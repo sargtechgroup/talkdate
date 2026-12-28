@@ -409,24 +409,24 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
           </form>
         ) : (
           <form onSubmit={handleSignup} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            {/* Step indicator */}
-            <div style={{ display: 'flex', gap: 6 }}>
+            {/* Step indicator (2x2 grid on iPhone so it never stretches past screen width) */}
+            <div className="auth-step-bar">
               {[
                 { n: 1, label: '1. Identity' },
-                { n: 2, label: '2. Photos & 500w Bio' },
-                { n: 3, label: '3. Matrix & Hobbies' },
-                { n: 4, label: '4. $15 CAD Plan' }
+                { n: 2, label: '2. Photos & 500w' },
+                { n: 3, label: '3. Matrix' },
+                { n: 4, label: '4. $15 Plan' }
               ].map((s) => (
                 <button
                   key={s.n}
                   type="button"
                   onClick={() => setStep(s.n)}
                   style={{
-                    flex: 1,
-                    padding: '8px 6px',
+                    padding: '9px 6px',
                     borderRadius: 10,
-                    fontSize: '0.76rem',
+                    fontSize: '0.78rem',
                     fontWeight: 700,
+                    minWidth: 0,
                     background: step === s.n ? '#ffe4e6' : 'var(--bg-subtle)',
                     border: step === s.n ? '1.5px solid #e11d48' : '1px solid var(--border)',
                     color: step === s.n ? '#be123c' : 'var(--text-muted)'

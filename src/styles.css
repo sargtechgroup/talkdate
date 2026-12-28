@@ -33,6 +33,11 @@
   padding: 0;
 }
 
+html, body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
 body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   background: radial-gradient(circle at 8% 6%, rgba(251, 113, 133, 0.16), transparent 34%),
@@ -92,12 +97,14 @@ select option {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 11px 20px;
+  padding: 11px 18px;
   border-radius: 999px;
   font-weight: 600;
   font-size: 0.91rem;
   transition: all 0.2s ease;
-  white-space: nowrap;
+  white-space: normal;
+  text-align: center;
+  max-width: 100%;
 }
 
 .btn-primary {
@@ -280,6 +287,14 @@ select option {
   border-radius: var(--radius);
   padding: 24px;
   box-shadow: var(--shadow);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.auth-step-bar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
 }
 
 .soft-panel {
@@ -342,6 +357,7 @@ select option {
   display: flex;
   flex-direction: column;
   gap: 22px;
+  min-width: 0;
 }
 
 .auth-hero h1 {
@@ -916,8 +932,19 @@ select option {
   }
   .auth-layout {
     grid-template-columns: 1fr;
-    padding: 20px 14px 40px;
-    gap: 20px;
+    padding: 16px 12px 44px;
+    gap: 18px;
+    width: 100%;
+    overflow-x: hidden;
+  }
+  .auth-layout .card {
+    padding: 16px;
+  }
+  .auth-step-bar {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  input, select, textarea {
+    font-size: 16px;
   }
   .auth-hero {
     position: static;
