@@ -117,6 +117,22 @@ export default function App() {
         try {
           const me = await apiRequest('/api/auth/me');
           setUser(me.user);
+          // Fulfill Stripe checkout redirect if returning from Stripe
+          const params = new URLSearchParams(window.location.search);
+          const stripeSessionId = params.get('stripe_session_id');
+          if (stripeSessionId) {
+            try {
+              const verified = await apiRequest('/api/billing/verify-stripe-session', {
+                method: 'POST',
+                body: JSON.stringify({ sessionId: stripeSessionId })
+              });
+              setUser(verified.user);
+              showToast('Stripe CAD payment confirmed! Your receipt is ready in Plans & Receipts.');
+            } catch (err) {
+              showToast(err.message);
+            }
+            window.history.replaceState({}, '', window.location.pathname);
+          }
         } catch {
           setToken('');
         }

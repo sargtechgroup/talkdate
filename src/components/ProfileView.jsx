@@ -26,6 +26,33 @@ export default function ProfileView({ user, config, onUserUpdate, showToast }) {
     }
   });
   const [saving, setSaving] = useState(false);
+  const [verifyCode, setVerifyCode] = useState('');
+  const [verifySent, setVerifySent] = useState(false);
+
+  async function handleSendVerify() {
+    try {
+      const res = await apiRequest('/api/auth/send-verification', { method: 'POST' });
+      setVerifySent(true);
+      if (res.previewCode) setVerifyCode(res.previewCode);
+      showToast(res.message);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleConfirmVerify() {
+    try {
+      const res = await apiRequest('/api/auth/verify-email', {
+        method: 'POST',
+        body: JSON.stringify({ code: verifyCode })
+      });
+      onUserUpdate(res.user);
+      setVerifySent(false);
+      showToast('Email verified!');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
 
   const minWords = config?.minBioWords || 500;
   const words = countWords(form.bio);
@@ -82,6 +109,37 @@ export default function ProfileView({ user, config, onUserUpdate, showToast }) {
         <button type="submit" className="btn btn-primary" disabled={saving || words < minWords}>
           <Save size={16} /> {saving ? 'Saving...' : 'Save Changes'}
         </button>
+      </div>
+
+      {/* Email Verification Status */}
+      <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div>
+          <strong>Email Verification ({user.email})</strong>
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+            {user.emailVerified
+              ? 'Your email is verified and secured for receipts & password recovery.'
+              : 'Verify your email to secure your account and receive official receipts.'}
+          </div>
+        </div>
+        {user.emailVerified ? (
+          <span className="badge badge-emerald">✓ Verified Email</span>
+        ) : verifySent ? (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <input
+              style={{ width: 130 }}
+              placeholder="6-digit code"
+              value={verifyCode}
+              onChange={(e) => setVerifyCode(e.target.value)}
+            />
+            <button type="button" className="btn btn-primary btn-sm" onClick={handleConfirmVerify}>
+              Confirm
+            </button>
+          </div>
+        ) : (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={handleSendVerify}>
+            Send Verification Code
+          </button>
+        )}
       </div>
 
       {/* Photos */}

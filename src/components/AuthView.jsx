@@ -33,6 +33,45 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
   const [disputeScreen, setDisputeScreen] = useState('');
   const [disputeReason, setDisputeReason] = useState('');
 
+  // Forgot / Reset Password Modal
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [resetNewPass, setResetNewPass] = useState('');
+  const [resetStep, setResetStep] = useState(1);
+
+  async function handleSendResetCode(e) {
+    e.preventDefault();
+    try {
+      const res = await apiRequest('/api/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email: resetEmail })
+      });
+      showToast(res.message);
+      if (res.previewCode) setResetCode(res.previewCode);
+      setResetStep(2);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleConfirmReset(e) {
+    e.preventDefault();
+    try {
+      const res = await apiRequest('/api/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({ email: resetEmail, code: resetCode, newPassword: resetNewPass })
+      });
+      showToast(res.message);
+      setShowResetModal(false);
+      setResetStep(1);
+      setResetCode('');
+      setResetNewPass('');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
   async function handlePublicDispute(e) {
     e.preventDefault();
     try {
@@ -237,9 +276,10 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
           </div>
         </div>
 
+        {!config?.hideDemoLogins && (
         <div className="card" style={{ padding: 16 }}>
           <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 10 }}>
-            <strong>Quick Test / Demo Accounts</strong> (open 2 tabs to test live Face-to-Face Video Dating!):
+            <strong>Quick Test / Demo Accounts</strong> (set <code>HIDE_DEMO_LOGINS=true</code> in Azure to hide for launch):
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button
@@ -265,6 +305,7 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
             </button>
           </div>
         </div>
+        )}
       </div>
 
       {/* Right Auth Card */}
@@ -348,13 +389,22 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
             <button className="btn btn-primary" type="submit" disabled={loading || !loginAcceptedTerms}>
               {loading ? 'Signing in...' : 'Sign In to TalkDate (19+)'}
             </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setShowDisputeModal(true)}
-            >
-              Account suspended or IP banned? Submit a Dispute / Appeal
-            </button>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setShowResetModal(true)}
+              >
+                Forgot Password?
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setShowDisputeModal(true)}
+              >
+                Suspended / IP Banned? Dispute
+              </button>
+            </div>
           </form>
         ) : (
           <form onSubmit={handleSignup} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -857,6 +907,54 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
           &copy; {new Date().getFullYear()} <strong>Sarg Tech Group</strong>. All rights reserved. • TalkDate is strictly 19+ Adults Only.
         </div>
       </footer>
+
+      {showResetModal && (
+        <div className="modal-backdrop" onClick={() => setShowResetModal(false)}>
+          <form
+            className="modal-card"
+            style={{ maxWidth: 440 }}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={resetStep === 1 ? handleSendResetCode : handleConfirmReset}
+          >
+            <h3 style={{ marginBottom: 8 }}>Reset Your Password</h3>
+            {resetStep === 1 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div className="field">
+                  <label>Account Email</label>
+                  <input type="email" value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} required />
+                </div>
+                <div style={{ display: 'flex', gap: 10 }}>
+                  <button type="button" className="btn btn-secondary" onClick={() => setShowResetModal(false)}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
+                    Send 6-Digit Reset Code
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div className="field">
+                  <label>6-Digit Reset Code</label>
+                  <input value={resetCode} onChange={(e) => setResetCode(e.target.value)} required />
+                </div>
+                <div className="field">
+                  <label>New Password (6+ characters)</label>
+                  <input type="password" value={resetNewPass} onChange={(e) => setResetNewPass(e.target.value)} required />
+                </div>
+                <div style={{ display: 'flex', gap: 10 }}>
+                  <button type="button" className="btn btn-secondary" onClick={() => setResetStep(1)}>
+                    Back
+                  </button>
+                  <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
+                    Update Password
+                  </button>
+                </div>
+              </div>
+            )}
+          </form>
+        </div>
+      )}
 
       {showDisputeModal && (
         <div className="modal-backdrop" onClick={() => setShowDisputeModal(false)}>

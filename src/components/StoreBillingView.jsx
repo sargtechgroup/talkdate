@@ -19,6 +19,14 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
   async function handleBuyTokens(bundle) {
     setBusyId(bundle.id);
     try {
+      const checkout = await apiRequest('/api/billing/create-checkout-session', {
+        method: 'POST',
+        body: JSON.stringify({ kind: 'tokens', itemId: bundle.id })
+      });
+      if (checkout.mode === 'stripe' && checkout.url) {
+        window.location.href = checkout.url;
+        return;
+      }
       const res = await apiRequest('/api/billing/buy-tokens', {
         method: 'POST',
         body: JSON.stringify({ bundleId: bundle.id })
@@ -35,6 +43,16 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
   async function handleSubscribe(plan, payWith = 'cad') {
     setBusyId(`${plan.id}-${payWith}`);
     try {
+      if (payWith === 'cad') {
+        const checkout = await apiRequest('/api/billing/create-checkout-session', {
+          method: 'POST',
+          body: JSON.stringify({ kind: 'membership', itemId: plan.id })
+        });
+        if (checkout.mode === 'stripe' && checkout.url) {
+          window.location.href = checkout.url;
+          return;
+        }
+      }
       const res = await apiRequest('/api/billing/subscribe', {
         method: 'POST',
         body: JSON.stringify({ planId: plan.id, payWith })
@@ -68,6 +86,16 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
   async function handleBuyPack(pack, payWith = 'cad') {
     setBusyId(`${pack.id}-${payWith}`);
     try {
+      if (payWith === 'cad') {
+        const checkout = await apiRequest('/api/billing/create-checkout-session', {
+          method: 'POST',
+          body: JSON.stringify({ kind: 'emoji', itemId: pack.id })
+        });
+        if (checkout.mode === 'stripe' && checkout.url) {
+          window.location.href = checkout.url;
+          return;
+        }
+      }
       const res = await apiRequest('/api/billing/emoji-pack', {
         method: 'POST',
         body: JSON.stringify({ packId: pack.id, payWith })
@@ -90,6 +118,11 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
       {/* Header + Token Wallet Banner */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
         <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
+            <span className={`badge ${config?.stripeEnabled ? 'badge-emerald' : 'badge-gold'}`}>
+              {config?.stripeEnabled ? '🔒 Stripe Live CAD Checkout Active' : '🧪 Demo Checkout (Set STRIPE_SECRET_KEY in Azure for Live Cards)'}
+            </span>
+          </div>
           <h2 style={{ fontSize: '1.9rem' }}>Membership Plans, Tokens &amp; Receipts</h2>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem' }}>
             Choose 1, 3, 6, or 12-month plans in CAD or TalkDate Tokens, unlock Paid Emojis, and print receipts anytime.

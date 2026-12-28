@@ -6,6 +6,7 @@ import fs from 'fs';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import multer from 'multer';
+import Stripe from 'stripe';
 import { v4 as uuidv4 } from 'uuid';
 import { WebSocketServer } from 'ws';
 import { fileURLToPath } from 'url';
@@ -28,6 +29,7 @@ import { calculateMatchPotential, countWords } from './matching.js';
 import { initStorage, getStorageMode, loadDb, saveDb, sanitizePublicUser, sanitizeSelfUser } from './store.js';
 import { moderateText, moderateVideoFrame } from './moderation.js';
 import { ensureVapidConfigured, sendPushToUser } from './push.js';
+import { sendTransactionalEmail } from './email.js';
 import { LEGAL_DOCS, COMPANY_NAME } from '../shared/legalContent.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -42,11 +44,117 @@ if (!fs.existsSync(UPLOADS_DIR)) {
 const JWT_SECRET = process.env.JWT_SECRET || 'datefinder-dev-secret-change-in-prod';
 const PORT = process.env.PORT || 3001;
 const MIN_BIO_WORDS = 500;
+const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
 
 const app = express();
 app.use(cors());
+
+// Stripe Webhook requires raw body before express.json()
+app.post('/api/billing/stripe-webhook', express.raw({ type: 'application/json' }), (req, res) => {
+  if (!stripe || !process.env.STRIPE_WEBHOOK_SECRET) {
+    return res.status(400).send('Stripe webhook not configured');
+  }
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(
+      req.body,
+      req.headers['stripe-signature'],
+      process.env.STRIPE_WEBHOOK_SECRET
+    );
+  } catch (err) {
+    return res.status(400).send(`Webhook Error: ${err.message}`);
+  }
+  if (event.type === 'checkout.session.completed') {
+    const session = event.data.object;
+    fulfillStripeCheckoutSession(session);
+  }
+  res.json({ received: true });
+});
+
 app.use(express.json({ limit: '15mb' }));
 app.use('/uploads', express.static(UPLOADS_DIR));
+
+function fulfillStripeCheckoutSession(session) {
+  const { userId, kind, itemId } = session.metadata || {};
+  if (!userId || !kind || !itemId) return null;
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === userId);
+  if (!user) return null;
+  user.billingHistory = user.billingHistory || [];
+  // Idempotency: don't double-credit the same Stripe session
+  if (user.billingHistory.some((inv) => inv.stripeSessionId === session.id)) {
+    return user;
+  }
+
+  if (kind === 'tokens') {
+    const bundle = TOKEN_BUNDLES.find((b) => b.id === itemId);
+    if (bundle) {
+      user.tokenBalance = (user.tokenBalance || 0) + bundle.tokens;
+      user.billingHistory.unshift({
+        id: `inv-${uuidv4().slice(0, 8)}`,
+        stripeSessionId: session.id,
+        date: new Date().toISOString(),
+        category: 'tokens',
+        item: `Token Purchase: ${bundle.name} (+${bundle.tokens} Tokens)`,
+        amountCad: bundle.priceCad,
+        tokensUsed: 0,
+        paymentMethod: 'Stripe Card (CAD)',
+        status: 'Paid'
+      });
+    }
+  } else if (kind === 'membership') {
+    const plan = MEMBERSHIP_PLANS.find((p) => p.id === itemId);
+    if (plan) {
+      const baseDate =
+        user.subscription?.active && user.subscription?.renewDate && new Date(user.subscription.renewDate).getTime() > Date.now()
+          ? new Date(user.subscription.renewDate).getTime()
+          : Date.now();
+      user.subscription = {
+        active: true,
+        planId: plan.id,
+        months: plan.months,
+        plan: `${plan.name} (Stripe CAD)`,
+        priceCad: plan.priceCad,
+        renewDate: new Date(baseDate + 86400000 * 30 * plan.months).toISOString()
+      };
+      user.billingHistory.unshift({
+        id: `inv-${uuidv4().slice(0, 8)}`,
+        stripeSessionId: session.id,
+        date: new Date().toISOString(),
+        category: 'membership',
+        planMonths: plan.months,
+        item: `TalkDate ${plan.name} (${plan.months} ${plan.months === 1 ? 'Month' : 'Months'})`,
+        amountCad: plan.priceCad,
+        tokensUsed: 0,
+        paymentMethod: 'Stripe Card (CAD)',
+        status: 'Paid'
+      });
+    }
+  } else if (kind === 'emoji') {
+    const pack = PAID_EMOJI_PACKS.find((p) => p.id === itemId);
+    if (pack) {
+      user.ownedEmojiPacks = user.ownedEmojiPacks || [];
+      if (!user.ownedEmojiPacks.includes(pack.id)) {
+        user.ownedEmojiPacks.push(pack.id);
+      }
+      user.billingHistory.unshift({
+        id: `inv-${uuidv4().slice(0, 8)}`,
+        stripeSessionId: session.id,
+        date: new Date().toISOString(),
+        category: 'emoji',
+        packId: pack.id,
+        packName: pack.name,
+        item: `Paid Emoji Pack: ${pack.name}`,
+        amountCad: pack.priceCad,
+        tokensUsed: 0,
+        paymentMethod: 'Stripe Card (CAD)',
+        status: 'Paid'
+      });
+    }
+  }
+  saveDb(db);
+  return user;
+}
 
 // Multer setup for multi-image uploads
 const storage = multer.diskStorage({
@@ -165,6 +273,9 @@ app.get('/api/config', (_req, res) => {
     membershipPlans: MEMBERSHIP_PLANS,
     tokenBundles: TOKEN_BUNDLES,
     minBioWords: MIN_BIO_WORDS,
+    stripeEnabled: Boolean(stripe),
+    emailEnabled: Boolean(process.env.RESEND_API_KEY),
+    hideDemoLogins: process.env.HIDE_DEMO_LOGINS === 'true',
     cities: CANADIAN_CITIES,
     sexOptions: SEX_OPTIONS,
     genderOptions: GENDER_OPTIONS,
@@ -307,6 +418,163 @@ app.post('/api/auth/login', (req, res) => {
 
 app.get('/api/auth/me', authMiddleware, (req, res) => {
   res.json({ user: sanitizeSelfUser(req.user) });
+});
+
+// ── Email Verification & Forgot / Reset Password ───────────────────────────
+app.post('/api/auth/send-verification', authMiddleware, async (req, res) => {
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  user.emailVerifyCode = code;
+  saveDb(db);
+
+  const mail = await sendTransactionalEmail({
+    to: user.email,
+    subject: 'Verify your TalkDate Email (19+)',
+    html: `<h2>Welcome to TalkDate!</h2><p>Your 6-digit verification code is: <strong>${code}</strong></p><p>&copy; ${new Date().getFullYear()} Sarg Tech Group</p>`
+  });
+
+  res.json({
+    sent: true,
+    previewCode: mail.previewMode ? code : undefined,
+    message: mail.previewMode
+      ? `Verification code generated (Email preview mode): ${code}`
+      : `Verification code sent to ${user.email}`
+  });
+});
+
+app.post('/api/auth/verify-email', authMiddleware, (req, res) => {
+  const { code = '' } = req.body || {};
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  if (!user.emailVerifyCode || String(code).trim() !== String(user.emailVerifyCode)) {
+    return res.status(400).json({ error: 'Invalid verification code.' });
+  }
+  user.emailVerified = true;
+  delete user.emailVerifyCode;
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(user) });
+});
+
+app.post('/api/auth/forgot-password', async (req, res) => {
+  const { email = '' } = req.body || {};
+  const db = loadDb();
+  const user = db.users.find((u) => u.email.toLowerCase() === String(email).trim().toLowerCase());
+  if (!user) {
+    return res.json({ sent: true, message: 'If an account matches that email, a reset code has been sent.' });
+  }
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  user.passwordResetCode = code;
+  user.passwordResetExpires = Date.now() + 15 * 60 * 1000;
+  saveDb(db);
+
+  const mail = await sendTransactionalEmail({
+    to: user.email,
+    subject: 'TalkDate Password Reset Code',
+    html: `<h2>Password Reset</h2><p>Your 6-digit password reset code is: <strong>${code}</strong> (expires in 15 minutes).</p><p>&copy; ${new Date().getFullYear()} Sarg Tech Group</p>`
+  });
+
+  res.json({
+    sent: true,
+    previewCode: mail.previewMode ? code : undefined,
+    message: mail.previewMode
+      ? `Reset code generated (Email preview mode): ${code}`
+      : `A 6-digit reset code was sent to ${user.email}.`
+  });
+});
+
+app.post('/api/auth/reset-password', (req, res) => {
+  const { email = '', code = '', newPassword = '' } = req.body || {};
+  if (String(newPassword).length < 6) {
+    return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+  }
+  const db = loadDb();
+  const user = db.users.find((u) => u.email.toLowerCase() === String(email).trim().toLowerCase());
+  if (
+    !user ||
+    !user.passwordResetCode ||
+    String(user.passwordResetCode) !== String(code).trim() ||
+    Date.now() > (user.passwordResetExpires || 0)
+  ) {
+    return res.status(400).json({ error: 'Invalid or expired reset code.' });
+  }
+  user.passwordHash = bcrypt.hashSync(String(newPassword), 8);
+  delete user.passwordResetCode;
+  delete user.passwordResetExpires;
+  saveDb(db);
+  res.json({ reset: true, message: 'Password updated! You can now sign in.' });
+});
+
+// ── Stripe Live CAD Checkout Session (With Automatic Demo Fallback) ────────
+app.post('/api/billing/create-checkout-session', authMiddleware, async (req, res) => {
+  const { kind, itemId } = req.body || {}; // kind: 'membership' | 'tokens' | 'emoji'
+  if (!stripe) {
+    return res.json({ mode: 'demo' });
+  }
+
+  let name = '';
+  let amountCents = 0;
+  if (kind === 'membership') {
+    const plan = MEMBERSHIP_PLANS.find((p) => p.id === itemId);
+    if (!plan) return res.status(404).json({ error: 'Plan not found.' });
+    name = `TalkDate ${plan.name}`;
+    amountCents = Math.round(plan.priceCad * 100);
+  } else if (kind === 'tokens') {
+    const bundle = TOKEN_BUNDLES.find((b) => b.id === itemId);
+    if (!bundle) return res.status(404).json({ error: 'Token bundle not found.' });
+    name = `TalkDate ${bundle.name} (${bundle.tokens} Tokens)`;
+    amountCents = Math.round(bundle.priceCad * 100);
+  } else if (kind === 'emoji') {
+    const pack = PAID_EMOJI_PACKS.find((p) => p.id === itemId);
+    if (!pack) return res.status(404).json({ error: 'Emoji pack not found.' });
+    name = `TalkDate Paid Emoji Pack: ${pack.name}`;
+    amountCents = Math.round(pack.priceCad * 100);
+  } else {
+    return res.status(400).json({ error: 'Invalid checkout item.' });
+  }
+
+  const origin = req.headers.origin || `https://${req.headers.host}`;
+  try {
+    const session = await stripe.checkout.sessions.create({
+      mode: 'payment',
+      customer_email: req.user.email,
+      line_items: [
+        {
+          price_data: {
+            currency: 'cad',
+            product_data: { name },
+            unit_amount: amountCents
+          },
+          quantity: 1
+        }
+      ],
+      metadata: {
+        userId: req.user.id,
+        kind,
+        itemId
+      },
+      success_url: `${origin}/?stripe_session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/?stripe_cancelled=1`
+    });
+    res.json({ mode: 'stripe', url: session.url, sessionId: session.id });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/billing/verify-stripe-session', authMiddleware, async (req, res) => {
+  const { sessionId } = req.body || {};
+  if (!stripe || !sessionId) return res.status(400).json({ error: 'Stripe session unavailable.' });
+  try {
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    if (session.payment_status !== 'paid') {
+      return res.status(400).json({ error: 'Payment not completed.' });
+    }
+    const updatedUser = fulfillStripeCheckoutSession(session);
+    res.json({ user: sanitizeSelfUser(updatedUser || req.user) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // ── Image Upload (also allowed during signup before auth) ──────────────────
