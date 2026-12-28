@@ -177,6 +177,23 @@ function migrateDbIfNeeded(db) {
       u.pushSubscriptions = [];
       changed = true;
     }
+    if (!Array.isArray(u.blockedUserIds)) {
+      u.blockedUserIds = [];
+      changed = true;
+    }
+    if (typeof u.selfieVerified !== 'boolean') {
+      u.selfieVerified = ['user-maya', 'user-liam', 'user-priya'].includes(u.id);
+      changed = true;
+    }
+    if (!u.referralCode) {
+      const prefix = String(u.screenName || 'USER').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase();
+      u.referralCode = `TD-${prefix}${String(u.id || '').slice(-2).toUpperCase()}`;
+      changed = true;
+    }
+    if (typeof u.referralCount !== 'number') {
+      u.referralCount = 0;
+      changed = true;
+    }
   }
 
   // Ensure an Admin account always exists

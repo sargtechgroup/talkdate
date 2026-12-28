@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { CreditCard, CheckCircle2, Crown, Sparkles, Receipt, Coins, Printer, X } from 'lucide-react';
+import { CreditCard, CheckCircle2, Crown, Sparkles, Receipt, Coins, Printer, X, Zap, Gift, Copy } from 'lucide-react';
 import { apiRequest } from '../api.js';
+import { attemptNativeStorePurchase, isNativeStoreBilling } from '../iap.js';
 
 export default function StoreBillingView({ user, config, onUserUpdate, showToast }) {
   const [busyId, setBusyId] = useState(null);
@@ -16,9 +17,36 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
     { id: 'plan-12m', months: 12, name: '12-Month Annual VIP', priceCad: 140, priceTokens: 1400, badge: 'Best Value • Save $40' }
   ];
 
+  const isBoosted = Boolean(user.boostedUntil && new Date(user.boostedUntil).getTime() > Date.now());
+  const referralUrl = `${window.location.origin}/?ref=${user.referralCode || ''}`;
+
+  async function handleBoostProfile() {
+    setBusyId('boost');
+    try {
+      const res = await apiRequest('/api/billing/boost', { method: 'POST' });
+      onUserUpdate(res.user);
+      showToast('⚡ Profile Boosted for 24 hours! You now appear at the top of Discover.');
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function copyReferralLink() {
+    navigator.clipboard?.writeText(referralUrl).catch(() => {});
+    showToast(`Copied invite link! Share code ${user.referralCode} for +50 Free Tokens each.`);
+  }
+
   async function handleBuyTokens(bundle) {
     setBusyId(bundle.id);
     try {
+      const iap = await attemptNativeStorePurchase({ kind: 'tokens', itemId: bundle.id });
+      if (iap.native) {
+        onUserUpdate(iap.user);
+        showToast(`Added +${bundle.tokens} Tokens via App Store / Google Play!`);
+        return;
+      }
       const checkout = await apiRequest('/api/billing/create-checkout-session', {
         method: 'POST',
         body: JSON.stringify({ kind: 'tokens', itemId: bundle.id })
@@ -44,6 +72,12 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
     setBusyId(`${plan.id}-${payWith}`);
     try {
       if (payWith === 'cad') {
+        const iap = await attemptNativeStorePurchase({ kind: 'membership', itemId: plan.id });
+        if (iap.native) {
+          onUserUpdate(iap.user);
+          showToast(`${plan.name} activated via App Store / Google Play!`);
+          return;
+        }
         const checkout = await apiRequest('/api/billing/create-checkout-session', {
           method: 'POST',
           body: JSON.stringify({ kind: 'membership', itemId: plan.id })
@@ -87,6 +121,12 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
     setBusyId(`${pack.id}-${payWith}`);
     try {
       if (payWith === 'cad') {
+        const iap = await attemptNativeStorePurchase({ kind: 'emoji', itemId: pack.id });
+        if (iap.native) {
+          onUserUpdate(iap.user);
+          showToast(`Unlocked "${pack.name}" via App Store / Google Play!`);
+          return;
+        }
         const checkout = await apiRequest('/api/billing/create-checkout-session', {
           method: 'POST',
           body: JSON.stringify({ kind: 'emoji', itemId: pack.id })
@@ -119,8 +159,12 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
-            <span className={`badge ${config?.stripeEnabled ? 'badge-emerald' : 'badge-gold'}`}>
-              {config?.stripeEnabled ? '🔒 Stripe Live CAD Checkout Active' : '🧪 Demo Checkout (Set STRIPE_SECRET_KEY in Azure for Live Cards)'}
+            <span className={`badge ${isNativeStoreBilling() || config?.stripeEnabled ? 'badge-emerald' : 'badge-gold'}`}>
+              {isNativeStoreBilling()
+                ? '📱 Apple / Google In-App Billing Active'
+                : config?.stripeEnabled
+                ? '🔒 Stripe Live CAD Checkout Active'
+                : '🧪 Demo Checkout (Set STRIPE_SECRET_KEY in Azure for Live Cards)'}
             </span>
           </div>
           <h2 style={{ fontSize: '1.9rem' }}>Membership Plans, Tokens &amp; Receipts</h2>
@@ -148,6 +192,74 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
               {tokenBalance} Tokens
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Growth & Boost Row: 24-Hour Profile Boost + Refer-a-Friend (+50 Tokens) */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+        <div
+          className="card"
+          style={{
+            background: 'linear-gradient(135deg, #fff1f2, #ffffff)',
+            borderColor: '#fecdd3',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="badge badge-rose">
+              <Zap size={12} /> 24-HOUR PROFILE BOOST
+            </span>
+            <strong style={{ color: '#b45309' }}>25 🪙 Tokens</strong>
+          </div>
+          <h4 style={{ fontSize: '1.15rem' }}>Jump to the Top of Discover</h4>
+          <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+            Get up to 5× more profile views and likes by pinning your card at the very top of Discover for 24 hours.
+          </p>
+          {isBoosted ? (
+            <span className="badge badge-emerald" style={{ width: 'fit-content' }}>
+              ⚡ Boost Active until {new Date(user.boostedUntil).toLocaleString()}
+            </span>
+          ) : (
+            <button
+              className="btn btn-primary btn-sm"
+              style={{ marginTop: 'auto', width: 'fit-content' }}
+              disabled={busyId === 'boost'}
+              onClick={handleBoostProfile}
+            >
+              <Zap size={14} /> Boost My Profile (25 Tokens)
+            </button>
+          )}
+        </div>
+
+        <div
+          className="card"
+          style={{
+            background: 'linear-gradient(135deg, #fef3c7, #ffffff)',
+            borderColor: '#fde68a',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="badge badge-gold">
+              <Gift size={12} /> INVITE FRIENDS BONUS
+            </span>
+            <strong style={{ color: '#059669' }}>+50 Free Tokens Each</strong>
+          </div>
+          <h4 style={{ fontSize: '1.15rem' }}>Share Code: {user.referralCode}</h4>
+          <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+            Invite single 19+ friends! When they sign up with your code, you BOTH get <strong>+50 Free Tokens</strong> ({user.referralCount || 0} invited so far).
+          </p>
+          <button
+            className="btn btn-gold btn-sm"
+            style={{ marginTop: 'auto', width: 'fit-content' }}
+            onClick={copyReferralLink}
+          >
+            <Copy size={14} /> Copy Invite Link
+          </button>
         </div>
       </div>
 

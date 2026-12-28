@@ -101,6 +101,7 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
     screenName: '',
     fullName: '',
     email: '',
+    referralCode: new URLSearchParams(window.location.search).get('ref') || '',
     acceptedTerms: false,
     password: '',
     age: 28,
@@ -818,6 +819,15 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
                       <CheckCircle2 size={15} color="#10b981" /> Priority entry to Live Face-to-Face Video Dating Events
                     </li>
                   </ul>
+                </div>
+
+                <div className="field">
+                  <label>Friend Referral Code (optional — get +50 Free Tokens!)</label>
+                  <input
+                    placeholder="e.g. TD-MAYA26"
+                    value={form.referralCode}
+                    onChange={(e) => setForm({ ...form, referralCode: e.target.value })}
+                  />
                 </div>
 
                 <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.9rem', cursor: 'pointer' }}>

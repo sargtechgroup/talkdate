@@ -6,7 +6,10 @@ import {
   MessageCircle,
   BookOpen,
   X,
-  SlidersHorizontal
+  SlidersHorizontal,
+  BadgeCheck,
+  Zap,
+  Ban
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
 
@@ -17,6 +20,20 @@ function ProfileCard({ profile, onLike, onOpenStory, onOpenChat }) {
       ? profile.photos
       : ['https://images.unsplash.com/photo-1511367461989-f85a21fda167?auto=format&fit=crop&w=800&q=80'];
   const mp = profile.matchPotential;
+
+  async function handleBlockUser(profile) {
+    if (!window.confirm(`Block @${profile.screenName}? They will be immediately hidden from Discover, Chat, and Video Events.`)) {
+      return;
+    }
+    try {
+      await apiRequest(`/api/users/${profile.id}/block`, { method: 'POST' });
+      setSelectedProfile(null);
+      showToast(`Blocked @${profile.screenName}.`);
+      loadProfiles();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
 
   return (
     <div className="profile-card">
@@ -42,6 +59,20 @@ function ProfileCard({ profile, onLike, onOpenStory, onOpenChat }) {
           <div className="match-pct">{mp.overall}%</div>
           <div className="match-label">{mp.tier}</div>
         </div>
+        {(profile.isBoosted || profile.selfieVerified) && (
+          <div style={{ position: 'absolute', bottom: 14, left: 14, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {profile.isBoosted && (
+              <span className="badge badge-gold">
+                <Zap size={11} /> Boosted
+              </span>
+            )}
+            {profile.selfieVerified && (
+              <span className="badge badge-emerald">
+                <BadgeCheck size={12} /> Verified Real
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
@@ -187,6 +218,20 @@ export default function DiscoverView({ config, onOpenChat, showToast }) {
       } else {
         showToast(`Sent a Like to @${profile.screenName}!`);
       }
+      loadProfiles();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleBlockUser(profile) {
+    if (!window.confirm(`Block @${profile.screenName}? They will be immediately hidden from Discover, Chat, and Video Events.`)) {
+      return;
+    }
+    try {
+      await apiRequest(`/api/users/${profile.id}/block`, { method: 'POST' });
+      setSelectedProfile(null);
+      showToast(`Blocked @${profile.screenName}.`);
       loadProfiles();
     } catch (err) {
       showToast(err.message);
@@ -365,7 +410,7 @@ export default function DiscoverView({ config, onOpenChat, showToast }) {
               {selectedProfile.bio}
             </div>
 
-            <div style={{ display: 'flex', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               {selectedProfile.isMutualMatch ? (
                 <button
                   className="btn btn-gold"
@@ -390,6 +435,13 @@ export default function DiscoverView({ config, onOpenChat, showToast }) {
                   <Heart size={16} /> Like @{selectedProfile.screenName}
                 </button>
               )}
+              <button
+                className="btn btn-secondary"
+                style={{ color: '#be123c', borderColor: '#fecdd3' }}
+                onClick={() => handleBlockUser(selectedProfile)}
+              >
+                <Ban size={15} /> Block User
+              </button>
             </div>
           </div>
         </div>

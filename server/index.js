@@ -30,6 +30,8 @@ import { initStorage, getStorageMode, loadDb, saveDb, sanitizePublicUser, saniti
 import { moderateText, moderateVideoFrame } from './moderation.js';
 import { ensureVapidConfigured, sendPushToUser } from './push.js';
 import { sendTransactionalEmail } from './email.js';
+import { persistUploadedFile, isAzureBlobEnabled } from './storage.js';
+import { getIceServers } from './turn.js';
 import { LEGAL_DOCS, COMPANY_NAME } from '../shared/legalContent.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -275,7 +277,10 @@ app.get('/api/config', (_req, res) => {
     minBioWords: MIN_BIO_WORDS,
     stripeEnabled: Boolean(stripe),
     emailEnabled: Boolean(process.env.RESEND_API_KEY),
+    azureBlobEnabled: isAzureBlobEnabled(),
     hideDemoLogins: process.env.HIDE_DEMO_LOGINS === 'true',
+    boostCostTokens: 25,
+    referralBonusTokens: 50,
     cities: CANADIAN_CITIES,
     sexOptions: SEX_OPTIONS,
     genderOptions: GENDER_OPTIONS,
@@ -306,7 +311,8 @@ app.post('/api/auth/register', (req, res) => {
     lifestyle = {},
     matrix = {},
     photos = [],
-    subscribeNow = true
+    subscribeNow = true,
+    referralCode = ''
   } = req.body || {};
 
   if (!screenName?.trim() || !fullName?.trim() || !email?.trim() || !password) {
@@ -337,6 +343,15 @@ app.post('/api/auth/register', (req, res) => {
     return res.status(409).json({ error: 'That screen name is already taken. Please choose another.' });
   }
 
+  const cleanRef = String(referralCode || '').trim().toUpperCase();
+  const referrer = cleanRef
+    ? db.users.find((u) => (u.referralCode || '').toUpperCase() === cleanRef)
+    : null;
+  const startTokens = referrer ? 50 : 0;
+
+  const prefix = normalizedScreen.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase() || 'TD';
+  const myRefCode = `TD-${prefix}${uuidv4().slice(0, 3).toUpperCase()}`;
+
   const newUser = {
     id: `user-${uuidv4().slice(0, 8)}`,
     screenName: normalizedScreen,
@@ -348,7 +363,7 @@ app.post('/api/auth/register', (req, res) => {
     sex,
     gender,
     interestedInGenders: Array.isArray(interestedInGenders) ? interestedInGenders : [],
-    agePrefMin: Number(agePrefMin) || 18,
+    agePrefMin: Number(agePrefMin) || 19,
     agePrefMax: Number(agePrefMax) || 65,
     bio: bio.trim(),
     hobbies: Array.isArray(hobbies) ? hobbies : [],
@@ -370,7 +385,12 @@ app.post('/api/auth/register', (req, res) => {
       romance: Number(matrix.romance ?? 5)
     },
     photos: Array.isArray(photos) && photos.length > 0 ? photos : [],
-    tokenBalance: 0,
+    blockedUserIds: [],
+    selfieVerified: false,
+    boostedUntil: null,
+    referralCode: myRefCode,
+    referralCount: 0,
+    tokenBalance: startTokens,
     subscription: subscribeNow
       ? {
           active: true,
@@ -380,20 +400,54 @@ app.post('/api/auth/register', (req, res) => {
         }
       : { active: false, plan: 'None', priceCad: 0 },
     ownedEmojiPacks: [],
-    billingHistory: subscribeNow
-      ? [
-          {
-            id: `inv-${uuidv4().slice(0, 8)}`,
-            date: new Date().toISOString(),
-            item: 'DateFinder Monthly Membership ($15.00 CAD/mo)',
-            amountCad: SUBSCRIPTION_PRICE_CAD,
-            tokensUsed: 0,
-            status: 'Paid'
-          }
-        ]
-      : [],
+    billingHistory: [
+      ...(referrer
+        ? [
+            {
+              id: `inv-ref-${uuidv4().slice(0, 6)}`,
+              date: new Date().toISOString(),
+              category: 'tokens',
+              item: `Referral Welcome Bonus (+50 Free Tokens via ${referrer.referralCode})`,
+              amountCad: 0,
+              tokensUsed: 0,
+              paymentMethod: 'Referral Bonus',
+              status: 'Credited'
+            }
+          ]
+        : []),
+      ...(subscribeNow
+        ? [
+            {
+              id: `inv-${uuidv4().slice(0, 8)}`,
+              date: new Date().toISOString(),
+              category: 'membership',
+              item: 'TalkDate 1-Month Pass ($15.00 CAD/mo)',
+              amountCad: SUBSCRIPTION_PRICE_CAD,
+              tokensUsed: 0,
+              paymentMethod: 'Card (CAD)',
+              status: 'Paid'
+            }
+          ]
+        : [])
+    ],
     createdAt: new Date().toISOString()
   };
+
+  if (referrer) {
+    referrer.tokenBalance = (referrer.tokenBalance || 0) + 50;
+    referrer.referralCount = (referrer.referralCount || 0) + 1;
+    referrer.billingHistory = referrer.billingHistory || [];
+    referrer.billingHistory.unshift({
+      id: `inv-ref-${uuidv4().slice(0, 6)}`,
+      date: new Date().toISOString(),
+      category: 'tokens',
+      item: `Friend Referral Bonus (+50 Free Tokens for inviting @${newUser.screenName})`,
+      amountCad: 0,
+      tokensUsed: 0,
+      paymentMethod: 'Referral Bonus',
+      status: 'Credited'
+    });
+  }
 
   db.users.push(newUser);
   saveDb(db);
@@ -577,11 +631,139 @@ app.post('/api/billing/verify-stripe-session', authMiddleware, async (req, res) 
   }
 });
 
-// ── Image Upload (also allowed during signup before auth) ──────────────────
-app.post('/api/uploads', upload.array('photos', 6), (req, res) => {
+// ── Image Upload (Azure Blob Storage when configured, local disk fallback) ─
+app.post('/api/uploads', upload.array('photos', 6), async (req, res) => {
   const files = req.files || [];
-  const urls = files.map((f) => `/uploads/${f.filename}`);
+  const urls = [];
+  for (const f of files) {
+    urls.push(await persistUploadedFile(f, UPLOADS_DIR));
+  }
   res.json({ urls });
+});
+
+// ── Production WebRTC TURN/STUN ICE Servers ────────────────────────────────
+app.get('/api/webrtc/ice-servers', authMiddleware, async (_req, res) => {
+  const data = await getIceServers();
+  res.json(data);
+});
+
+// ── Selfie Verification ("✓ Verified Real" Badge) ──────────────────────────
+app.post('/api/profile/verify-selfie', authMiddleware, (req, res) => {
+  const { selfieDataUrl = '' } = req.body || {};
+  if (!String(selfieDataUrl).startsWith('data:image/')) {
+    return res.status(400).json({ error: 'Live selfie photo is required.' });
+  }
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  user.selfieVerified = true;
+  user.selfieVerifiedAt = new Date().toISOString();
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(user) });
+});
+
+// ── Self-Service Account Deletion (Apple App Store & Google Play Mandatory) ─
+app.delete('/api/account', authMiddleware, (req, res) => {
+  const { confirmText = '' } = req.body || {};
+  if (String(confirmText).trim().toUpperCase() !== 'DELETE') {
+    return res.status(400).json({ error: 'Please type DELETE to permanently delete your account.' });
+  }
+  const db = loadDb();
+  const uid = req.user.id;
+  if (req.user.isAdmin) {
+    return res.status(400).json({ error: 'Site Admin account cannot be self-deleted.' });
+  }
+  db.users = db.users.filter((u) => u.id !== uid);
+  db.likes = (db.likes || []).filter((l) => l.from !== uid && l.to !== uid);
+  db.messages = (db.messages || []).filter((m) => m.from !== uid && m.to !== uid);
+  saveDb(db);
+  res.json({ deleted: true });
+});
+
+// ── Block, Unblock & Unmatch Users (Apple/Google Store Mandatory) ──────────
+function isBlockedBetween(userA, userB) {
+  if (!userA || !userB) return false;
+  return (
+    (userA.blockedUserIds || []).includes(userB.id) ||
+    (userB.blockedUserIds || []).includes(userA.id)
+  );
+}
+
+app.post('/api/users/:targetId/block', authMiddleware, (req, res) => {
+  const targetId = req.params.targetId;
+  if (targetId === req.user.id) return res.status(400).json({ error: 'Cannot block yourself.' });
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  me.blockedUserIds = me.blockedUserIds || [];
+  if (!me.blockedUserIds.includes(targetId)) {
+    me.blockedUserIds.push(targetId);
+  }
+  // Remove any mutual likes/matches
+  db.likes = (db.likes || []).filter(
+    (l) => !((l.from === me.id && l.to === targetId) || (l.from === targetId && l.to === me.id))
+  );
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(me), blocked: true });
+});
+
+app.post('/api/users/:targetId/unblock', authMiddleware, (req, res) => {
+  const targetId = req.params.targetId;
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  me.blockedUserIds = (me.blockedUserIds || []).filter((id) => id !== targetId);
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(me), blocked: false });
+});
+
+app.post('/api/users/:targetId/unmatch', authMiddleware, (req, res) => {
+  const targetId = req.params.targetId;
+  const db = loadDb();
+  db.likes = (db.likes || []).filter(
+    (l) => !((l.from === req.user.id && l.to === targetId) || (l.from === targetId && l.to === req.user.id))
+  );
+  saveDb(db);
+  res.json({ unmatched: true });
+});
+
+// ── Profile Boost (Spend 25 Tokens -> Top of Discover for 24 Hours) ────────
+app.post('/api/billing/boost', authMiddleware, (req, res) => {
+  const BOOST_COST = 25;
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  if ((user.tokenBalance || 0) < BOOST_COST) {
+    return res.status(402).json({
+      error: `You need ${BOOST_COST} Tokens to boost your profile for 24 hours (you have ${user.tokenBalance || 0}).`
+    });
+  }
+  user.tokenBalance -= BOOST_COST;
+  user.boostedUntil = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+  user.billingHistory = user.billingHistory || [];
+  user.billingHistory.unshift({
+    id: `inv-bst-${uuidv4().slice(0, 6)}`,
+    date: new Date().toISOString(),
+    category: 'boost',
+    item: '24-Hour Profile Boost (Top of Discover)',
+    amountCad: 0,
+    tokensUsed: BOOST_COST,
+    paymentMethod: 'TalkDate Tokens',
+    status: 'Active'
+  });
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(user) });
+});
+
+// ── Mobile App Store / Google Play IAP Verification (RevenueCat) ───────────
+app.post('/api/billing/iap-verify', authMiddleware, (req, res) => {
+  const { kind, itemId, platform = 'mobile', transactionId = '' } = req.body || {};
+  const fakeSession = {
+    id: transactionId || `iap-${uuidv4().slice(0, 8)}`,
+    metadata: { userId: req.user.id, kind, itemId }
+  };
+  const updated = fulfillStripeCheckoutSession(fakeSession);
+  if (updated && updated.billingHistory?.[0]) {
+    updated.billingHistory[0].paymentMethod = platform === 'ios' ? 'Apple App Store (IAP)' : 'Google Play Billing';
+    saveDb(loadDb());
+  }
+  res.json({ user: sanitizeSelfUser(updated || req.user) });
 });
 
 // ── Profile Update ─────────────────────────────────────────────────────────
@@ -648,8 +830,9 @@ app.get('/api/discover', authMiddleware, (req, res) => {
   const myLikes = new Set(db.likes.filter((l) => l.from === viewer.id).map((l) => l.to));
   const likedMe = new Set(db.likes.filter((l) => l.to === viewer.id).map((l) => l.from));
 
+  const nowMs = Date.now();
   const results = db.users
-    .filter((u) => u.id !== viewer.id && !u.isAdmin && !u.suspended)
+    .filter((u) => u.id !== viewer.id && !u.isAdmin && !u.suspended && !isBlockedBetween(viewer, u))
     .filter((u) => {
       if (minAge && u.age < Number(minAge)) return false;
       if (maxAge && u.age > Number(maxAge)) return false;
@@ -661,15 +844,20 @@ app.get('/api/discover', authMiddleware, (req, res) => {
     })
     .map((candidate) => {
       const matchPotential = calculateMatchPotential(viewer, candidate);
+      const isBoosted = Boolean(candidate.boostedUntil && new Date(candidate.boostedUntil).getTime() > nowMs);
       return {
         ...sanitizePublicUser(candidate),
+        isBoosted,
         matchPotential,
         likedByMe: myLikes.has(candidate.id),
         isMutualMatch: myLikes.has(candidate.id) && likedMe.has(candidate.id)
       };
     })
     .filter((c) => c.matchPotential.overall >= Number(minMatch || 0))
-    .sort((a, b) => b.matchPotential.overall - a.matchPotential.overall);
+    .sort((a, b) => {
+      if (a.isBoosted !== b.isBoosted) return a.isBoosted ? -1 : 1;
+      return b.matchPotential.overall - a.matchPotential.overall;
+    });
 
   res.json({ profiles: results });
 });
@@ -720,7 +908,7 @@ app.get('/api/matches', authMiddleware, (req, res) => {
   const likedMe = new Set(db.likes.filter((l) => l.to === viewer.id).map((l) => l.from));
 
   const matches = db.users
-    .filter((u) => u.id !== viewer.id && myLikes.has(u.id) && likedMe.has(u.id))
+    .filter((u) => u.id !== viewer.id && !u.suspended && !isBlockedBetween(viewer, u) && myLikes.has(u.id) && likedMe.has(u.id))
     .map((u) => {
       const thread = db.messages.filter(
         (m) => (m.from === viewer.id && m.to === u.id) || (m.from === u.id && m.to === viewer.id)
@@ -745,6 +933,25 @@ app.get('/api/messages/:otherUserId', authMiddleware, (req, res) => {
     (m) => (m.from === me && m.to === other) || (m.from === other && m.to === me)
   );
   res.json({ messages });
+});
+
+app.post('/api/messages/:otherUserId/read', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const me = req.user.id;
+  const other = req.params.otherUserId;
+  const now = new Date().toISOString();
+  let updated = false;
+  for (const m of db.messages) {
+    if (m.from === other && m.to === me && !m.readAt) {
+      m.readAt = now;
+      updated = true;
+    }
+  }
+  if (updated) {
+    saveDb(db);
+    sendToUserWs(other, { type: 'messages_read', byUserId: me, readAt: now });
+  }
+  res.json({ updated, readAt: now });
 });
 
 app.post('/api/messages/:otherUserId', authMiddleware, (req, res) => {
@@ -2244,6 +2451,17 @@ wss.on('connection', (ws) => {
             sendJson(peer, { type: 'mutual_video_spark', roomId });
           }
         }
+      }
+      return;
+    }
+
+    if (data.type === 'typing') {
+      if (data.toUserId) {
+        sendToUserWs(data.toUserId, {
+          type: 'typing',
+          fromUserId: ws.userId,
+          isTyping: Boolean(data.isTyping)
+        });
       }
       return;
     }

@@ -604,7 +604,16 @@ export default function VideoDatingView({
     roomIdRef.current = activeRoomId;
     setRtcStatus('connecting');
     const stream = await startLocalMedia();
-    const pc = new RTCPeerConnection(ICE_CONFIG);
+    let rtcConfig = ICE_CONFIG;
+    try {
+      const turnRes = await apiRequest('/api/webrtc/ice-servers');
+      if (Array.isArray(turnRes.iceServers) && turnRes.iceServers.length > 0) {
+        rtcConfig = { iceServers: turnRes.iceServers, iceCandidatePoolSize: 6 };
+      }
+    } catch {
+      // use default ICE_CONFIG
+    }
+    const pc = new RTCPeerConnection(rtcConfig);
     pcRef.current = pc;
 
     const inboundStream = new MediaStream();

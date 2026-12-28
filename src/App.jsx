@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, getToken, setToken, getWsUrl } from './api.js';
 import { enablePushNotifications } from './push.js';
+import { initNativePurchases } from './iap.js';
 import AuthView from './components/AuthView.jsx';
 import DiscoverView from './components/DiscoverView.jsx';
 import VideoDatingView from './components/VideoDatingView.jsx';
@@ -143,6 +144,7 @@ export default function App() {
 
   useEffect(() => {
     if (!user) return;
+    initNativePurchases(user.id).catch(() => {});
     const token = getToken();
     if (!token) return;
 
@@ -458,6 +460,8 @@ export default function App() {
               config={config}
               initialPartner={chatPartner}
               incomingMessage={incomingMessage}
+              wsRef={wsRef}
+              subscribeWs={subscribeWs}
               onRequestVideoDate={sendVideoDateRequest}
               onGoToStore={() => setTab('store')}
               onUserUpdate={setUser}
@@ -477,6 +481,7 @@ export default function App() {
               user={user}
               config={config}
               onUserUpdate={setUser}
+              onAccountDeleted={handleLogout}
               showToast={showToast}
             />
           )}

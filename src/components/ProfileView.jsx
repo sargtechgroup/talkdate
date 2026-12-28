@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
-import { Upload, Trash2, Save, Sliders } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Upload, Trash2, Save, Sliders, BadgeCheck, Camera, AlertTriangle } from 'lucide-react';
 import { apiRequest, uploadPhotos, countWords } from '../api.js';
 
-export default function ProfileView({ user, config, onUserUpdate, showToast }) {
+export default function ProfileView({ user, config, onUserUpdate, onAccountDeleted, showToast }) {
   const [form, setForm] = useState({
     screenName: user.screenName || '',
     fullName: user.fullName || '',
@@ -28,6 +28,71 @@ export default function ProfileView({ user, config, onUserUpdate, showToast }) {
   const [saving, setSaving] = useState(false);
   const [verifyCode, setVerifyCode] = useState('');
   const [verifySent, setVerifySent] = useState(false);
+
+  // Selfie Verification Modal
+  const [showSelfieModal, setShowSelfieModal] = useState(false);
+  const selfieVideoRef = useRef(null);
+  const selfieStreamRef = useRef(null);
+
+  // Self-Service Account Deletion
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState('');
+
+  async function openSelfieCamera() {
+    setShowSelfieModal(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+      selfieStreamRef.current = stream;
+      setTimeout(() => {
+        if (selfieVideoRef.current) selfieVideoRef.current.srcObject = stream;
+      }, 100);
+    } catch {
+      showToast('Camera permission needed to take a verification selfie.');
+    }
+  }
+
+  function closeSelfieCamera() {
+    if (selfieStreamRef.current) {
+      selfieStreamRef.current.getTracks().forEach((t) => t.stop());
+      selfieStreamRef.current = null;
+    }
+    setShowSelfieModal(false);
+  }
+
+  async function captureAndVerifySelfie() {
+    const vid = selfieVideoRef.current;
+    if (!vid) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 240;
+    canvas.getContext('2d').drawImage(vid, 0, 0, 320, 240);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+    try {
+      const res = await apiRequest('/api/profile/verify-selfie', {
+        method: 'POST',
+        body: JSON.stringify({ selfieDataUrl: dataUrl })
+      });
+      onUserUpdate(res.user);
+      closeSelfieCamera();
+      showToast('✓ Selfie Verified! Your "Verified Real" badge is now live.');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleDeleteAccount(e) {
+    e.preventDefault();
+    try {
+      await apiRequest('/api/account', {
+        method: 'DELETE',
+        body: JSON.stringify({ confirmText: deleteConfirm })
+      });
+      showToast('Your account and data have been permanently deleted.');
+      onAccountDeleted?.();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
 
   async function handleSendVerify() {
     try {
@@ -109,6 +174,27 @@ export default function ProfileView({ user, config, onUserUpdate, showToast }) {
         <button type="submit" className="btn btn-primary" disabled={saving || words < minWords}>
           <Save size={16} /> {saving ? 'Saving...' : 'Save Changes'}
         </button>
+      </div>
+
+      {/* Selfie Verification ("✓ Verified Real") */}
+      <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div>
+          <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <BadgeCheck size={17} color="#059669" /> Photo / Selfie Verification
+          </strong>
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+            {user.selfieVerified
+              ? 'You have the Verified Real badge displayed on Discover & Messages.'
+              : 'Take a quick live selfie to earn a ✓ Verified Real badge and boost trust.'}
+          </div>
+        </div>
+        {user.selfieVerified ? (
+          <span className="badge badge-emerald">✓ Verified Real</span>
+        ) : (
+          <button type="button" className="btn btn-primary btn-sm" onClick={openSelfieCamera}>
+            <Camera size={14} /> Verify with Selfie
+          </button>
+        )}
       </div>
 
       {/* Email Verification Status */}
@@ -284,6 +370,89 @@ export default function ProfileView({ user, config, onUserUpdate, showToast }) {
           </div>
         </div>
       </div>
+
+      {/* Self-Service Delete Account (Apple App Store & Google Play Required) */}
+      {!user.isAdmin && (
+        <div className="card" style={{ borderColor: '#fecdd3', background: '#fffafb' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div>
+              <strong style={{ color: '#be123c', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <AlertTriangle size={16} /> Danger Zone — Delete Account
+              </strong>
+              <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                Permanently delete your TalkDate profile, photos, matches, and messages. This cannot be undone.
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ color: '#be123c', borderColor: '#fda4af' }}
+              onClick={() => setShowDeleteModal(true)}
+            >
+              <Trash2 size={14} /> Delete My Account
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Selfie Verification Modal */}
+      {showSelfieModal && (
+        <div className="modal-backdrop" onClick={closeSelfieCamera}>
+          <div className="modal-card" style={{ maxWidth: 420, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginBottom: 8 }}>Live Selfie Verification</h3>
+            <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: 14 }}>
+              Look at your camera and tap <strong>Capture &amp; Verify</strong> to earn your ✓ Verified Real badge.
+            </p>
+            <video
+              ref={selfieVideoRef}
+              autoPlay
+              muted
+              playsInline
+              style={{ width: '100%', height: 260, objectFit: 'cover', borderRadius: 16, background: '#111', marginBottom: 14 }}
+            />
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={closeSelfieCamera}>
+                Cancel
+              </button>
+              <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={captureAndVerifySelfie}>
+                <Camera size={15} /> Capture &amp; Verify
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Delete Account Modal */}
+      {showDeleteModal && (
+        <div className="modal-backdrop" onClick={() => setShowDeleteModal(false)}>
+          <div className="modal-card" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ color: '#be123c', marginBottom: 8 }}>Permanently Delete Account?</h3>
+            <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)', marginBottom: 14 }}>
+              All your profile data, matches, messages, and remaining Token balance will be permanently deleted. Type <strong>DELETE</strong> below to confirm.
+            </p>
+            <input
+              placeholder="Type DELETE to confirm"
+              value={deleteConfirm}
+              onChange={(e) => setDeleteConfirm(e.target.value)}
+              style={{ marginBottom: 14 }}
+            />
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setShowDeleteModal(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ flex: 1 }}
+                disabled={deleteConfirm.trim().toUpperCase() !== 'DELETE'}
+                onClick={handleDeleteAccount}
+              >
+                Permanently Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </form>
   );
 }

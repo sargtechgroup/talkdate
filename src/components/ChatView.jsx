@@ -1,12 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Send, Smile, Lock, Crown, Sparkles, Video, ArrowLeft } from 'lucide-react';
+import { Send, Smile, Lock, Crown, Sparkles, Video, ArrowLeft, Ban, UserX, Check, CheckCheck, BadgeCheck } from 'lucide-react';
 import { apiRequest } from '../api.js';
+
+const ICEBREAKERS = [
+  'What hobby could you talk about for hours?',
+  'Best coffee spot or hidden gem in your city?',
+  'Want to hop into a 5-minute Video Date tonight?',
+  'What was the highlight of your week so far?'
+];
 
 export default function ChatView({
   user,
   config,
   initialPartner,
   incomingMessage,
+  wsRef,
+  subscribeWs,
   onRequestVideoDate,
   onGoToStore,
   onUserUpdate,
@@ -19,6 +28,8 @@ export default function ChatView({
   const [text, setText] = useState('');
   const [showEmojiTray, setShowEmojiTray] = useState(false);
   const [selectedEmoji, setSelectedEmoji] = useState(null);
+  const [partnerTyping, setPartnerTyping] = useState(false);
+  const typingTimeoutRef = useRef(null);
   const endRef = useRef(null);
 
   const ownedPacks = new Set(user.ownedEmojiPacks || []);
@@ -41,6 +52,60 @@ export default function ChatView({
     try {
       const data = await apiRequest(`/api/messages/${partnerId}`);
       setMessages(data.messages || []);
+      apiRequest(`/api/messages/${partnerId}/read`, { method: 'POST' }).catch(() => {});
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  useEffect(() => {
+    if (!subscribeWs) return;
+    return subscribeWs((evt) => {
+      if (evt.type === 'typing' && activePartner && evt.fromUserId === activePartner.id) {
+        setPartnerTyping(Boolean(evt.isTyping));
+      } else if (evt.type === 'messages_read' && activePartner && evt.byUserId === activePartner.id) {
+        setMessages((prev) =>
+          prev.map((m) => (m.from === user.id && !m.readAt ? { ...m, readAt: evt.readAt } : m))
+        );
+      }
+    });
+  }, [subscribeWs, activePartner?.id, user.id]);
+
+  function notifyTyping(val) {
+    setText(val);
+    if (!activePartner || !wsRef?.current || wsRef.current.readyState !== 1) return;
+    wsRef.current.send(JSON.stringify({ type: 'typing', toUserId: activePartner.id, isTyping: true }));
+    clearTimeout(typingTimeoutRef.current);
+    typingTimeoutRef.current = setTimeout(() => {
+      if (wsRef.current?.readyState === 1) {
+        wsRef.current.send(JSON.stringify({ type: 'typing', toUserId: activePartner.id, isTyping: false }));
+      }
+    }, 1500);
+  }
+
+  async function handleUnmatch() {
+    if (!activePartner) return;
+    if (!window.confirm(`Unmatch @${activePartner.screenName}?`)) return;
+    try {
+      await apiRequest(`/api/users/${activePartner.id}/unmatch`, { method: 'POST' });
+      showToast(`Unmatched @${activePartner.screenName}.`);
+      setActivePartner(null);
+      setMobileShowThread(false);
+      loadMatches();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleBlock() {
+    if (!activePartner) return;
+    if (!window.confirm(`Block @${activePartner.screenName}? They will be hidden across the entire app.`)) return;
+    try {
+      await apiRequest(`/api/users/${activePartner.id}/block`, { method: 'POST' });
+      showToast(`Blocked @${activePartner.screenName}.`);
+      setActivePartner(null);
+      setMobileShowThread(false);
+      loadMatches();
     } catch (err) {
       showToast(err.message);
     }
@@ -242,25 +307,44 @@ export default function ChatView({
                     style={{ width: 42, height: 42, borderRadius: '50%', objectFit: 'cover' }}
                   />
                   <div>
-                    <strong>
+                    <strong style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                       @{activePartner.screenName}, {activePartner.age}
+                      {activePartner.selfieVerified && <BadgeCheck size={14} color="#059669" title="Verified Real" />}
                     </strong>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                      {activePartner.location} • {activePartner.matchPotential?.overall || 85}% Match Potential
+                      {partnerTyping ? (
+                        <span style={{ color: '#e11d48', fontWeight: 700 }}>typing...</span>
+                      ) : (
+                        `${activePartner.location} • ${activePartner.matchPotential?.overall || 85}% Match Potential`
+                      )}
                     </div>
                   </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
                     onClick={() => onRequestVideoDate?.(activePartner.id)}
                   >
-                    <Video size={14} /> Request Video Date
+                    <Video size={14} /> Video Date
                   </button>
-                  <span className="badge badge-rose">
-                    <Sparkles size={12} /> Mutual Match
-                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={handleUnmatch}
+                    title="Unmatch"
+                  >
+                    <UserX size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ color: '#be123c', borderColor: '#fecdd3' }}
+                    onClick={handleBlock}
+                    title="Block User"
+                  >
+                    <Ban size={14} />
+                  </button>
                 </div>
               </div>
 
@@ -283,9 +367,36 @@ export default function ChatView({
                         </div>
                       )}
                       {msg.text && <div>{msg.text}</div>}
+                      {isMe && (
+                        <div style={{ fontSize: '0.68rem', opacity: 0.85, marginTop: 4, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 3 }}>
+                          {msg.readAt ? (
+                            <>
+                              <CheckCheck size={12} /> Read
+                            </>
+                          ) : (
+                            <>
+                              <Check size={12} /> Sent
+                            </>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
+                {messages.length < 3 && (
+                  <div style={{ marginTop: 8 }}>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-soft)', marginBottom: 6, fontWeight: 700 }}>
+                      💬 QUICK ICEBREAKERS (TAP TO FILL)
+                    </div>
+                    <div className="chip-grid">
+                      {ICEBREAKERS.map((q) => (
+                        <button key={q} type="button" className="chip" onClick={() => setText(q)}>
+                          {q}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div ref={endRef} />
               </div>
 
@@ -420,7 +531,7 @@ export default function ChatView({
                 <input
                   placeholder={`Message @${activePartner.screenName}...`}
                   value={text}
-                  onChange={(e) => setText(e.target.value)}
+                  onChange={(e) => notifyTyping(e.target.value)}
                 />
                 <button type="submit" className="btn btn-primary btn-sm">
                   <Send size={15} /> Send
