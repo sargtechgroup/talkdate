@@ -102,13 +102,7 @@ export async function moderateVideoFrame({ frameDataUrl = '', skinRatio = 0 } = 
     }
   }
 
-  if (Number(skinRatio) > 0.68) {
-    return {
-      safe: false,
-      severity: 'medium',
-      reason: 'AI Monitor detected potentially inappropriate or overly exposed video framing. Please keep attire appropriate.'
-    };
-  }
-
+  // Only flag visual frames when real AI Vision (GEMINI_API_KEY) confirms a violation.
+  // Never trigger false positives from warm indoor lighting, walls, or close-up faces via RGB color heuristics.
   return { safe: true, severity: 'none', reason: 'Verified appropriate' };
 }
