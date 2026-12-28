@@ -846,6 +846,9 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
           <a href="/privacy" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 600 }}>
             Privacy Policy
           </a>
+          <a href="/cookies" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 600 }}>
+            Cookie Policy
+          </a>
           <a href="/community-guidelines" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 600 }}>
             Community Guidelines
           </a>

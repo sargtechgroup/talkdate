@@ -23,6 +23,7 @@ import ProfileView from './components/ProfileView.jsx';
 import SupportView from './components/SupportView.jsx';
 import LegalView from './components/LegalView.jsx';
 import AdminView from './components/AdminView.jsx';
+import CookieBanner from './components/CookieBanner.jsx';
 
 export default function App() {
   const [config, setConfig] = useState(null);
@@ -241,6 +242,7 @@ export default function App() {
         </div>
       )}
 
+      <CookieBanner />
       {toast && <div className="toast">{toast}</div>}
       </>
     );
@@ -496,6 +498,9 @@ export default function App() {
               <a href="/privacy" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 600 }}>
                 Privacy Policy
               </a>
+              <a href="/cookies" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 600 }}>
+                Cookie Policy
+              </a>
               <a href="/community-guidelines" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 600 }}>
                 Community Guidelines
               </a>
@@ -561,6 +566,7 @@ export default function App() {
         </div>
       )}
 
+      <CookieBanner />
       {toast && <div className="toast">{toast}</div>}
     </div>
   );

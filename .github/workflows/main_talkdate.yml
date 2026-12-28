@@ -31,7 +31,7 @@ jobs:
           npm prune --omit=dev
 
       - name: Package application for Azure Web App
-        run: zip -r release.zip dist server package.json package-lock.json node_modules
+        run: zip -r release.zip dist server shared package.json package-lock.json node_modules
 
       - name: Upload artifact for deployment job
         uses: actions/upload-artifact@v4

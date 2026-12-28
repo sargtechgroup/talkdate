@@ -28,6 +28,7 @@ import { calculateMatchPotential, countWords } from './matching.js';
 import { initStorage, getStorageMode, loadDb, saveDb, sanitizePublicUser, sanitizeSelfUser } from './store.js';
 import { moderateText, moderateVideoFrame } from './moderation.js';
 import { ensureVapidConfigured, sendPushToUser } from './push.js';
+import { LEGAL_DOCS, COMPANY_NAME } from '../shared/legalContent.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1211,55 +1212,55 @@ app.get('/api/admin/users/:userId/activity', authMiddleware, adminMiddleware, (r
   });
 });
 
-// ── Public Legal Pages (Required for Apple App Store, Google Play & Stripe) ─
-function renderLegalHtml(title, bodyHtml) {
+// ── Public Legal Pages (Full Comprehensive Documents for Stores & Stripe) ──
+function renderLegalDocHtml(doc) {
+  const sectionsHtml = doc.sections
+    .map(
+      (s) => `
+      <section style="margin-top:22px;">
+        <h2 style="font-size:1.15rem;color:#1f1626;margin-bottom:8px;">${s.heading}</h2>
+        ${s.paragraphs
+          .map(
+            (p) =>
+              `<p style="white-space:pre-line;color:#4a3d55;margin-bottom:10px;">${p}</p>`
+          )
+          .join('')}
+      </section>`
+    )
+    .join('');
+
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <title>${title} — TalkDate (18+)</title>
-  <style>body{font-family:Inter,system-ui,sans-serif;background:#fdf8f6;color:#1f1626;max-width:780px;margin:0 auto;padding:36px 20px;line-height:1.7}
-  h1{color:#be123c}a{color:#e11d48}.card{background:#fff;border:1px solid rgba(159,18,57,.14);border-radius:18px;padding:28px;box-shadow:0 10px 30px rgba(0,0,0,.06)}</style>
-  </head><body><div class="card"><p><a href="/">← Back to TalkDate</a></p><h1>${title}</h1>${bodyHtml}</div></body></html>`;
+  <title>${doc.title} — TalkDate (${COMPANY_NAME})</title>
+  <style>
+    body{font-family:Inter,system-ui,-apple-system,sans-serif;background:#fdf8f6;color:#1f1626;max-width:860px;margin:0 auto;padding:32px 18px 60px;line-height:1.7}
+    h1{font-family:Georgia,serif;color:#be123c;font-size:2rem;margin:10px 0 4px}
+    a{color:#e11d48;font-weight:600;text-decoration:none}
+    a:hover{text-decoration:underline}
+    .card{background:#fff;border:1px solid rgba(159,18,57,.14);border-radius:20px;padding:30px;box-shadow:0 12px 34px rgba(31,22,38,.07)}
+    .nav{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:18px;font-size:.88rem;padding-bottom:14px;border-bottom:1px solid rgba(159,18,57,.12)}
+    footer{margin-top:28px;padding-top:16px;border-top:1px solid rgba(159,18,57,.12);font-size:.82rem;color:#6e5e7a;text-align:center}
+  </style>
+  </head><body><div class="card">
+    <div class="nav">
+      <a href="/">← Back to TalkDate</a>
+      <a href="/terms">Terms of Service (19+)</a>
+      <a href="/payment-terms">Payment &amp; Token Terms</a>
+      <a href="/privacy">Privacy Policy</a>
+      <a href="/cookies">Cookie Policy</a>
+      <a href="/community-guidelines">Community Guidelines</a>
+    </div>
+    <h1>${doc.title}</h1>
+    <div style="font-size:.86rem;color:#857690;margin-bottom:12px;">${doc.subtitle}</div>
+    ${sectionsHtml}
+    <footer>&copy; ${new Date().getFullYear()} <strong>${COMPANY_NAME}</strong>. All rights reserved. • TalkDate is strictly 19+ Adults Only.</footer>
+  </div></body></html>`;
 }
 
-app.get('/terms', (_req, res) => {
-  res.send(
-    renderLegalHtml(
-      'Terms of Service (19+ Only)',
-      `<p><strong>Strict 19+ Requirement:</strong> TalkDate is exclusively for adults aged 19 or older. Anyone under 19 is strictly prohibited.</p>
-       <p><strong>Privacy & Screen Names:</strong> Only your @ScreenName is public. Legal Full Name is private for site admins and billing only.</p>
-       <p><strong>Video Dating & 7-Day Safety Archive:</strong> Live Video Dating Events are monitored by AI and archived for 7 days for safety investigation before automatic deletion.</p>
-       <p><strong>Enforcement & Disputes:</strong> Accounts or IPs violating our anti-racism, anti-harassment, or safety rules may be suspended. Suspended users may file a Dispute / Appeal on TalkDate.</p>`
-    )
-  );
-});
-
-app.get('/privacy', (_req, res) => {
-  res.send(
-    renderLegalHtml(
-      'Privacy Policy (PIPEDA Aligned)',
-      `<p>We collect registration details, compatibility preferences, photos, messages, and IP addresses strictly to operate TalkDate and keep members safe.</p>
-       <p>Your Legal Full Name, email, IP address, and billing history are never visible to other users. Video safety archives automatically delete after 7 days. We never sell personal data.</p>`
-    )
-  );
-});
-
-app.get('/payment-terms', (_req, res) => {
-  res.send(
-    renderLegalHtml(
-      'Payment, Subscription & Token Terms (CAD)',
-      `<p>Memberships are offered in 1-month ($15 CAD / 150 Tokens), 3-month ($40 CAD / 400 Tokens), 6-month ($75 CAD / 750 Tokens), and 12-month ($140 CAD / 1,400 Tokens) increments.</p>
-       <p>Tokens and Paid Emoji Packs are digital goods with no cash value and are non-refundable once delivered, except where required by Canadian law. Printable receipts are provided for all transactions.</p>`
-    )
-  );
-});
-
-app.get('/community-guidelines', (_req, res) => {
-  res.send(
-    renderLegalHtml(
-      'Community Guidelines & AI Safety Policy',
-      `<p>TalkDate enforces zero tolerance for racism, hate speech, harassment, explicit/NSFW video conduct, scams, or doxxing. All events and chats are actively monitored by our AI Safety Monitor.</p>`
-    )
-  );
-});
+app.get('/terms', (_req, res) => res.send(renderLegalDocHtml(LEGAL_DOCS.tos)));
+app.get('/payment-terms', (_req, res) => res.send(renderLegalDocHtml(LEGAL_DOCS.payment)));
+app.get('/privacy', (_req, res) => res.send(renderLegalDocHtml(LEGAL_DOCS.privacy)));
+app.get('/cookies', (_req, res) => res.send(renderLegalDocHtml(LEGAL_DOCS.cookies)));
+app.get('/community-guidelines', (_req, res) => res.send(renderLegalDocHtml(LEGAL_DOCS.guidelines)));
 
 // Serve built frontend in production
 const distPath = path.join(__dirname, '..', 'dist');
