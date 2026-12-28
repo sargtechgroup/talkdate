@@ -65,37 +65,38 @@ export default function LegalView({ initialTab = 'tos', deferredPrompt, onInstal
           </div>
 
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <span className="badge badge-gold" style={{ width: 'fit-content' }}>ANDROID • GOOGLE PLAY</span>
-            <h3 style={{ fontSize: '1.35rem' }}>TalkDate for Android</h3>
+            <span className="badge badge-gold" style={{ width: 'fit-content' }}>ANDROID • DIRECT DOWNLOAD</span>
+            <h3 style={{ fontSize: '1.35rem' }}>Download for Android</h3>
             <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-              Package ID: <code>com.sargtechgroup.talkdate</code>. Includes native Camera, Microphone, and Push Notification support.
+              Direct 1-click <code>TalkDate-Android.apk</code> download with native Camera, Microphone &amp; Push Notifications for live Video Dating Events.
             </p>
             <a
-              href="https://github.com/sargtechgroup/talkdate/actions/workflows/mobile_builds.yml"
-              target="_blank"
-              rel="noreferrer"
-              className="btn btn-secondary"
+              href="https://github.com/sargtechgroup/talkdate/releases/latest/download/TalkDate-Android.apk"
+              className="btn btn-gold"
               style={{ marginTop: 'auto', textDecoration: 'none' }}
             >
-              <Smartphone size={15} /> Get Android Build (APK / AAB)
+              <Download size={15} /> Download TalkDate APK (Android)
             </a>
           </div>
 
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <span className="badge badge-purple" style={{ width: 'fit-content' }}>iOS • APPLE APP STORE</span>
-            <h3 style={{ fontSize: '1.35rem' }}>TalkDate for iPhone &amp; iPad</h3>
+            <span className="badge badge-purple" style={{ width: 'fit-content' }}>iOS • iPHONE &amp; iPAD</span>
+            <h3 style={{ fontSize: '1.35rem' }}>Get on iPhone &amp; iPad</h3>
             <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-              Bundle ID: <code>com.sargtechgroup.talkdate</code>. Configured with iOS Camera, Microphone, and Photo Library permissions.
+              Apple App Store submission ready (<code>com.sargtechgroup.talkdate</code>). Install instantly on iPhone today via Safari with full-screen native app mode.
             </p>
-            <a
-              href="https://github.com/sargtechgroup/talkdate/actions/workflows/mobile_builds.yml"
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
               className="btn btn-secondary"
-              style={{ marginTop: 'auto', textDecoration: 'none' }}
+              style={{ marginTop: 'auto' }}
+              onClick={() =>
+                showToast(
+                  'On iPhone Safari: tap the Share button (↑) at the bottom, then tap "Add to Home Screen" to install TalkDate!'
+                )
+              }
             >
-              <Smartphone size={15} /> Get iOS Xcode Build
-            </a>
+              <Smartphone size={15} /> Install on iPhone / iPad (iOS)
+            </button>
           </div>
         </div>
       )}
