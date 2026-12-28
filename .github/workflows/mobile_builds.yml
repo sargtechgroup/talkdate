@@ -43,6 +43,7 @@ jobs:
       - name: Build Android APK & Play Store AAB
         working-directory: android
         run: |
+          sed -i 's/\r$//' gradlew
           chmod +x gradlew
           ./gradlew assembleDebug bundleRelease
           cp app/build/outputs/apk/debug/*.apk ../TalkDate-Android.apk

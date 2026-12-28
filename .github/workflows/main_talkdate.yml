@@ -30,17 +30,26 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Install dependencies, build frontend & build Android APK
+      - name: Install dependencies and build frontend
         run: |
           npm ci
           npm run build
+
+      - name: Build Android APK for direct site download
+        continue-on-error: true
+        run: |
           npx cap copy android
           mkdir -p dist/downloads
-          (cd android && chmod +x gradlew && ./gradlew assembleDebug && cp app/build/outputs/apk/debug/app-debug.apk ../dist/downloads/TalkDate-Android.apk) || echo "Android APK build skipped"
-          npm prune --omit=dev
+          cd android
+          sed -i 's/\r$//' gradlew
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/*.apk ../dist/downloads/TalkDate-Android.apk
 
-      - name: Package application for Azure Web App
-        run: zip -r release.zip dist server shared package.json package-lock.json node_modules
+      - name: Prune dev dependencies & package for Azure Web App
+        run: |
+          npm prune --omit=dev
+          zip -r release.zip dist server shared package.json package-lock.json node_modules
 
       - name: Upload artifact for deployment job
         uses: actions/upload-artifact@v4
