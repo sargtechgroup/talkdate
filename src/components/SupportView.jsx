@@ -4,8 +4,8 @@ import { apiRequest, uploadPhotos } from '../api.js';
 
 const FAQ_ITEMS = [
   {
-    q: 'Is TalkDate strictly 18+?',
-    a: 'Yes. TalkDate is strictly for adults aged 18 and older. Any account suspected of belonging to a minor is permanently removed.'
+    q: 'Is TalkDate strictly 19+?',
+    a: 'Yes. TalkDate is strictly for adults aged 19 and older. Members must confirm they are 19+ and agree to our Terms of Service when signing up or signing in.'
   },
   {
     q: 'Can other users see my real full name?',

@@ -201,8 +201,8 @@ app.post('/api/auth/register', (req, res) => {
     return res.status(400).json({ error: 'Screen name, legal full name (private), email, and password are required.' });
   }
   const numericAge = Number(age);
-  if (!Number.isFinite(numericAge) || numericAge < 18 || numericAge > 100) {
-    return res.status(400).json({ error: 'You must be at least 18 years old to join.' });
+  if (!Number.isFinite(numericAge) || numericAge < 19 || numericAge > 100) {
+    return res.status(400).json({ error: 'You must be at least 19 years old to join TalkDate.' });
   }
   if (!location?.trim() || !sex || !gender) {
     return res.status(400).json({ error: 'Location, sex, and gender are required.' });
@@ -1223,8 +1223,8 @@ function renderLegalHtml(title, bodyHtml) {
 app.get('/terms', (_req, res) => {
   res.send(
     renderLegalHtml(
-      'Terms of Service (18+ Only)',
-      `<p><strong>Strict 18+ Requirement:</strong> TalkDate is exclusively for adults aged 18 or older. Minors are strictly prohibited.</p>
+      'Terms of Service (19+ Only)',
+      `<p><strong>Strict 19+ Requirement:</strong> TalkDate is exclusively for adults aged 19 or older. Anyone under 19 is strictly prohibited.</p>
        <p><strong>Privacy & Screen Names:</strong> Only your @ScreenName is public. Legal Full Name is private for site admins and billing only.</p>
        <p><strong>Video Dating & 7-Day Safety Archive:</strong> Live Video Dating Events are monitored by AI and archived for 7 days for safety investigation before automatic deletion.</p>
        <p><strong>Enforcement & Disputes:</strong> Accounts or IPs violating our anti-racism, anti-harassment, or safety rules may be suspended. Suspended users may file a Dispute / Appeal on TalkDate.</p>`

@@ -6,7 +6,7 @@ export default function LegalView({ initialTab = 'tos', deferredPrompt, onInstal
 
   const tabs = [
     { id: 'download', label: 'Download App (Android & iOS)', icon: Smartphone },
-    { id: 'tos', label: 'Terms of Service (18+)', icon: Scale },
+    { id: 'tos', label: 'Terms of Service (19+)', icon: Scale },
     { id: 'payment', label: 'Payment & Token Terms', icon: CreditCard },
     { id: 'privacy', label: 'Privacy Policy', icon: Lock },
     { id: 'guidelines', label: 'Safety & Community Rules', icon: ShieldCheck }
@@ -15,7 +15,7 @@ export default function LegalView({ initialTab = 'tos', deferredPrompt, onInstal
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div>
-        <span className="badge badge-rose" style={{ marginBottom: 6 }}>18+ ADULTS ONLY • OFFICIAL POLICIES &amp; APPS</span>
+        <span className="badge badge-rose" style={{ marginBottom: 6 }}>19+ ADULTS ONLY • OFFICIAL POLICIES &amp; APPS</span>
         <h2 style={{ fontSize: '1.85rem' }}>Legal Terms, Safety Policies &amp; App Downloads</h2>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
           Public URLs ready for Apple App Store, Google Play Store &amp; payment verification: <code>/terms</code>, <code>/privacy</code>, <code>/payment-terms</code>, <code>/community-guidelines</code>.
@@ -106,10 +106,10 @@ export default function LegalView({ initialTab = 'tos', deferredPrompt, onInstal
       {/* TERMS OF SERVICE (18+) */}
       {tab === 'tos' && (
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14, lineHeight: 1.7, fontSize: '0.92rem' }}>
-          <h3>Terms of Service — TalkDate (Strict 18+ Platform)</h3>
+          <h3>Terms of Service — TalkDate (Strict 19+ Platform)</h3>
           <p style={{ color: 'var(--text-soft)', fontSize: '0.82rem' }}>Last Updated: December 2026 • Governing Law: Canada</p>
           <p>
-            <strong>1. Strict 18+ Eligibility:</strong> TalkDate is exclusively for adults aged <strong>18 years or older</strong>. By creating an account, you represent and warrant that you are at least 18 years old and legally able to enter into this agreement. Any account suspected of belonging to a minor is immediately terminated and reported where required by law.
+            <strong>1. Strict 19+ Eligibility:</strong> TalkDate is exclusively for adults aged <strong>19 years or older</strong>. By creating an account or signing in, you represent and warrant that you are at least 19 years old and legally able to enter into this agreement. Any account suspected of belonging to anyone under 19 is immediately terminated.
           </p>
           <p>
             <strong>2. Account Identity &amp; Screen Name Privacy:</strong> Members must provide accurate registration information, including a private Legal Full Name (used solely for site administration, safety verification, and credit card billing) and a public Screen Name (<code>@ScreenName</code>). Your Legal Full Name is never displayed to other members.

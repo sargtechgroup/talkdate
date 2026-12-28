@@ -55,6 +55,7 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
   // Login state
   const [loginEmail, setLoginEmail] = useState('maya@datefinder.ca');
   const [loginPassword, setLoginPassword] = useState('demo1234');
+  const [loginAcceptedTerms, setLoginAcceptedTerms] = useState(false);
 
   // Signup state
   const [form, setForm] = useState({
@@ -100,6 +101,11 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
   async function handleLogin(e, overrideEmail, overridePassword) {
     if (e) e.preventDefault();
     setError('');
+    // Require explicit 19+ & TOS checkbox on standard form login
+    if (e && !loginAcceptedTerms) {
+      setError('You must confirm you are 19+ and agree to the Terms of Service, Payment Terms & Privacy Policy before signing in.');
+      return;
+    }
     setLoading(true);
     try {
       const data = await apiRequest('/api/auth/login', {
@@ -158,7 +164,7 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
     e.preventDefault();
     setError('');
     if (!form.acceptedTerms) {
-      setError('You must confirm you are 18+ and accept the Terms of Service, Payment Terms, and Privacy Policy.');
+      setError('You must confirm you are 19+ and accept the Terms of Service, Payment Terms, and Privacy Policy.');
       return;
     }
     if (currentWords < minWords) {
@@ -324,8 +330,23 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
                 required
               />
             </div>
-            <button className="btn btn-primary" type="submit" disabled={loading}>
-              {loading ? 'Signing in...' : 'Sign In to TalkDate'}
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: '0.84rem', cursor: 'pointer', color: 'var(--text-muted)' }}>
+              <input
+                type="checkbox"
+                checked={loginAcceptedTerms}
+                onChange={(e) => setLoginAcceptedTerms(e.target.checked)}
+                style={{ width: 18, height: 18, marginTop: 2 }}
+                required
+              />
+              <span>
+                I confirm I am <strong>19 years of age or older</strong> and agree to TalkDate&apos;s{' '}
+                <a href="/terms" target="_blank" rel="noreferrer" style={{ color: '#e11d48', fontWeight: 600 }}>Terms of Service (19+)</a>,{' '}
+                <a href="/payment-terms" target="_blank" rel="noreferrer" style={{ color: '#e11d48', fontWeight: 600 }}>Payment Terms</a>, and{' '}
+                <a href="/privacy" target="_blank" rel="noreferrer" style={{ color: '#e11d48', fontWeight: 600 }}>Privacy Policy</a>.
+              </span>
+            </label>
+            <button className="btn btn-primary" type="submit" disabled={loading || !loginAcceptedTerms}>
+              {loading ? 'Signing in...' : 'Sign In to TalkDate (19+)'}
             </button>
             <button
               type="button"
@@ -392,10 +413,10 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
                     />
                   </div>
                   <div className="field">
-                    <label>Age (18+)</label>
+                    <label>Age (19+)</label>
                     <input
                       type="number"
-                      min={18}
+                      min={19}
                       max={99}
                       value={form.age}
                       onChange={(e) => setForm({ ...form, age: Number(e.target.value) })}
@@ -768,8 +789,8 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
                     required
                   />
                   <span>
-                    I confirm I am <strong>18 years of age or older</strong> and agree to TalkDate&apos;s{' '}
-                    <a href="/terms" target="_blank" rel="noreferrer" style={{ color: '#e11d48', fontWeight: 600 }}>Terms of Service (18+)</a>,{' '}
+                    I confirm I am <strong>19 years of age or older</strong> and agree to TalkDate&apos;s{' '}
+                    <a href="/terms" target="_blank" rel="noreferrer" style={{ color: '#e11d48', fontWeight: 600 }}>Terms of Service (19+)</a>,{' '}
                     <a href="/payment-terms" target="_blank" rel="noreferrer" style={{ color: '#e11d48', fontWeight: 600 }}>Payment &amp; Token Terms</a>,{' '}
                     <a href="/privacy" target="_blank" rel="noreferrer" style={{ color: '#e11d48', fontWeight: 600 }}>Privacy Policy</a>, and{' '}
                     <a href="/community-guidelines" target="_blank" rel="noreferrer" style={{ color: '#e11d48', fontWeight: 600 }}>AI Safety &amp; Community Rules</a>.
@@ -792,7 +813,7 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
                     style={{ flex: 1 }}
                     disabled={loading || currentWords < minWords || !form.acceptedTerms}
                   >
-                    {loading ? 'Creating Profile...' : 'Complete 18+ Sign Up & Join TalkDate'}
+                    {loading ? 'Creating Profile...' : 'Complete 19+ Sign Up & Join TalkDate'}
                   </button>
                 </div>
               </div>

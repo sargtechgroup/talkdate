@@ -253,7 +253,7 @@ export default function App() {
     { id: 'store', label: 'Plans, Tokens & Receipts', icon: Crown },
     { id: 'profile', label: 'My Profile & Matrix', icon: User },
     { id: 'support', label: 'Help, FAQ & Support', icon: LifeBuoy },
-    { id: 'legal', label: 'Download App & 18+ Terms', icon: Download },
+    { id: 'legal', label: 'Download App & 19+ Terms', icon: Download },
     ...(user.isAdmin ? [{ id: 'admin', label: 'Admin Dashboard', icon: ShieldCheck }] : [])
   ];
 
