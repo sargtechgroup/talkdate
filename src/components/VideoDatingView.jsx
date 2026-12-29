@@ -111,6 +111,13 @@ const THEME_PROMPTS = {
   ]
 };
 
+const MINI_GAMES = [
+  { game: 'Would You Rather', prompt: 'Would you rather live in a mountain cabin for a year or travel 12 countries with only a backpack?' },
+  { game: '2 Truths & a Lie', prompt: 'Each share 2 true fun facts and 1 believable lie — partner has 15 seconds to guess the lie!' },
+  { game: 'Rapid-Fire', prompt: 'Answer in 3 seconds: Coffee or Tea? Sunrise or Midnight? Beach or Snow? Dogs or Cats?' },
+  { game: 'Would You Rather', prompt: 'Would you rather have a private chef cook every meal or free first-class flights for life?' }
+];
+
 const POST_DATE_TAGS = [
   'Great Conversation',
   'Made Me Laugh',
@@ -289,6 +296,11 @@ export default function VideoDatingView({
   const [videoChatInput, setVideoChatInput] = useState('');
   const [roomPanelTab, setRoomPanelTab] = useState('chat'); // 'chat' | 'roster'
   const [promptIdx, setPromptIdx] = useState(0);
+  const [miniGameIdx, setMiniGameIdx] = useState(-1);
+  const [blindMode, setBlindMode] = useState(false);
+  const [newEventVipCode, setNewEventVipCode] = useState('');
+  const [newEventGroupMode, setNewEventGroupMode] = useState(false);
+  const flags = config?.featureFlags || {};
   const videoChatEndRef = useRef(null);
 
   // Post-Speed-Date Questionnaire state
@@ -1089,12 +1101,16 @@ export default function VideoDatingView({
           locationScope: newEventScope,
           startsAt: new Date(newEventStart).toISOString(),
           endsAt: new Date(newEventEnd).toISOString(),
-          roundSeconds: 300
+          roundSeconds: 300,
+          isGroupLounge: Boolean(newEventGroupMode),
+          vipCode: newEventVipCode.trim()
         })
       });
       setShowHostModal(false);
       setNewEventTitle('');
       setNewEventSubtitle('');
+      setNewEventGroupMode(false);
+      setNewEventVipCode('');
       loadEvents();
       showToast('AI-Verified Video Dating Event scheduled!');
     } catch (err) {
@@ -1183,7 +1199,7 @@ export default function VideoDatingView({
           </div>
         )}
 
-        {/* Live Theme Conversation Prompt Card (eliminates awkward silence!) */}
+        {/* Live Theme Conversation Prompt & #3 In-Call Mini-Games */}
         {roomState === 'connected' && (
           <div
             className="card"
@@ -1192,26 +1208,60 @@ export default function VideoDatingView({
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              gap: 12,
+              gap: 10,
               flexWrap: 'wrap',
               background: '#ffffff'
             }}
           >
-            <div style={{ fontSize: '0.9rem' }}>
-              <span className="badge badge-gold" style={{ marginRight: 8 }}>💬 Icebreaker Prompt</span>
-              <strong>
-                {(THEME_PROMPTS[activeEvent.theme] || THEME_PROMPTS.romance)[
-                  promptIdx % (THEME_PROMPTS[activeEvent.theme] || THEME_PROMPTS.romance).length
-                ]}
-              </strong>
+            <div style={{ fontSize: '0.88rem', flex: 1, minWidth: 200 }}>
+              {miniGameIdx >= 0 && flags.inCallMiniGames ? (
+                <>
+                  <span className="badge badge-purple" style={{ marginRight: 8 }}>
+                    🎮 {MINI_GAMES[miniGameIdx % MINI_GAMES.length].game}
+                  </span>
+                  <strong>{MINI_GAMES[miniGameIdx % MINI_GAMES.length].prompt}</strong>
+                </>
+              ) : (
+                <>
+                  <span className="badge badge-gold" style={{ marginRight: 8 }}>💬 Icebreaker Prompt</span>
+                  <strong>
+                    {(THEME_PROMPTS[activeEvent.theme] || THEME_PROMPTS.romance)[
+                      promptIdx % (THEME_PROMPTS[activeEvent.theme] || THEME_PROMPTS.romance).length
+                    ]}
+                  </strong>
+                </>
+              )}
             </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setPromptIdx((i) => i + 1)}
-            >
-              🎲 Next Question
-            </button>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setMiniGameIdx(-1);
+                  setPromptIdx((i) => i + 1);
+                }}
+              >
+                🎲 Prompt
+              </button>
+              {flags.inCallMiniGames && (
+                <button
+                  type="button"
+                  className="btn btn-gold btn-sm"
+                  onClick={() => setMiniGameIdx((i) => i + 1)}
+                >
+                  🎮 Mini-Game
+                </button>
+              )}
+              {flags.blindVideoReveal && (
+                <button
+                  type="button"
+                  className={`btn btn-sm ${blindMode ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setBlindMode((b) => !b)}
+                >
+                  {blindMode ? '👁️ Reveal Video' : '🙈 Blind Audio Mode'}
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -1258,6 +1308,8 @@ export default function VideoDatingView({
                     width: '100%',
                     height: '100%',
                     objectFit: 'cover',
+                    filter: blindMode && flags.blindVideoReveal ? 'blur(22px)' : 'none',
+                    transition: 'filter 0.35s ease',
                     display: showRelayImg ? 'none' : 'block'
                   }}
                 />
@@ -1268,6 +1320,8 @@ export default function VideoDatingView({
                     width: '100%',
                     height: '100%',
                     objectFit: 'cover',
+                    filter: blindMode && flags.blindVideoReveal ? 'blur(22px)' : 'none',
+                    transition: 'filter 0.35s ease',
                     display: showRelayImg ? 'block' : 'none'
                   }}
                 />
@@ -1688,9 +1742,18 @@ export default function VideoDatingView({
               <h3 style={{ fontSize: '1.55rem', marginBottom: 6 }}>
                 You &amp; @{mutualMatchBanner.partner?.screenName} Both Said YES!
               </h3>
-              <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginBottom: 20 }}>
+              <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginBottom: 14 }}>
                 You are now officially connected! Start chatting, send Paid Emojis, or plan your next date.
               </p>
+              {flags.aiChemistryRecap && (
+                <div className="soft-panel" style={{ textAlign: 'left', fontSize: '0.82rem', marginBottom: 16 }}>
+                  <strong style={{ color: '#be123c' }}>✨ AI Chemistry Recap:</strong>
+                  <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>
+                    {mutualMatchBanner.matchPotential?.aiSummary ||
+                      `Strong mutual spark with @${mutualMatchBanner.partner?.screenName}! Suggested first date: coffee & walk in ${mutualMatchBanner.partner?.location || 'your city'}.`}
+                  </div>
+                </div>
+              )}
               <div style={{ display: 'flex', gap: 10 }}>
                 <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setMutualMatchBanner(null)}>
                   Keep Video Dating
@@ -1837,6 +1900,12 @@ export default function VideoDatingView({
                 <span className="badge badge-emerald">
                   <ShieldCheck size={12} /> AI Monitored
                 </span>
+                {evt.isGroupLounge && flags.groupIcebreakerLounges && (
+                  <span className="badge badge-purple">👥 Group Lounge (4–6)</span>
+                )}
+                {evt.vipCode && flags.vipPrivateHostRooms && (
+                  <span className="badge badge-gold">👑 VIP Private</span>
+                )}
                 {isLive && (
                   <span style={{ fontSize: '0.8rem', color: 'var(--emerald)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>
                     <Users size={13} /> {evt.liveOnline} online
@@ -1941,6 +2010,27 @@ export default function VideoDatingView({
                   onChange={(e) => setNewEventScope(e.target.value)}
                 />
               </div>
+              {flags.groupIcebreakerLounges && (
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.86rem', fontWeight: 600, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={newEventGroupMode}
+                    onChange={(e) => setNewEventGroupMode(e.target.checked)}
+                    style={{ width: 16, height: 16 }}
+                  />
+                  👥 Group Video Icebreaker Lounge (4–6 people, lower pressure)
+                </label>
+              )}
+              {flags.vipPrivateHostRooms && (
+                <div className="field">
+                  <label>👑 VIP Private Invite Code (optional — leave blank for public)</label>
+                  <input
+                    placeholder="e.g. TORONTOVIP26"
+                    value={newEventVipCode}
+                    onChange={(e) => setNewEventVipCode(e.target.value)}
+                  />
+                </div>
+              )}
               <div style={{ display: 'flex', gap: 10 }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setShowHostModal(false)}>
                   Cancel

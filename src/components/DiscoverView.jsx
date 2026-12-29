@@ -16,8 +16,18 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
 
-function ProfileCard({ profile, onLike, onOpenStory, onOpenChat }) {
+function ProfileCard({ profile, flags, onLike, onOpenStory, onOpenChat }) {
   const [photoIdx, setPhotoIdx] = useState(0);
+  const [canLike, setCanLike] = useState(!flags?.readBeforeLike);
+
+  useEffect(() => {
+    if (!flags?.readBeforeLike) {
+      setCanLike(true);
+      return;
+    }
+    const t = setTimeout(() => setCanLike(true), 5000);
+    return () => clearTimeout(t);
+  }, [flags?.readBeforeLike, profile.id]);
   const photos =
     profile.photos && profile.photos.length > 0
       ? profile.photos
@@ -62,17 +72,23 @@ function ProfileCard({ profile, onLike, onOpenStory, onOpenChat }) {
           <div className="match-pct">{mp.overall}%</div>
           <div className="match-label">{mp.tier}</div>
         </div>
-        {(profile.isBoosted || profile.selfieVerified) && (
+        {(profile.isBoosted || profile.selfieVerified || profile.goldVerified || flags?.activeResponseBadges) && (
           <div style={{ position: 'absolute', bottom: 14, left: 14, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {profile.isBoosted && (
               <span className="badge badge-gold">
                 <Zap size={11} /> Boosted
               </span>
             )}
+            {profile.goldVerified && flags?.goldIdVerification && (
+              <span className="badge badge-gold">🏅 Gold Verified</span>
+            )}
             {profile.selfieVerified && (
               <span className="badge badge-emerald">
                 <BadgeCheck size={12} /> Verified Real
               </span>
+            )}
+            {flags?.activeResponseBadges && (
+              <span className="badge badge-purple">⚡ Active</span>
             )}
           </div>
         )}
@@ -137,6 +153,22 @@ function ProfileCard({ profile, onLike, onOpenStory, onOpenChat }) {
             ))}
         </div>
 
+        {flags?.aiWhyYouClick && mp.aiSummary && (
+          <div className="soft-panel" style={{ fontSize: '0.8rem', padding: '9px 11px', background: '#fff1f2', borderColor: '#fecdd3' }}>
+            <strong style={{ color: '#be123c' }}>✨ Why You&apos;d Click:</strong> {mp.aiSummary}
+          </div>
+        )}
+
+        {flags?.wingmanEndorsements && profile.wingmanEndorsement?.quote && (
+          <div className="soft-panel" style={{ fontSize: '0.8rem', padding: '8px 11px', fontStyle: 'italic' }}>
+            &ldquo;{profile.wingmanEndorsement.quote}&rdquo; — <strong>{profile.wingmanEndorsement.friendName}</strong>
+          </div>
+        )}
+
+        {flags?.videoProfilePrompts && profile.videoIntroUrl && (
+          <video controls src={profile.videoIntroUrl} style={{ width: '100%', maxHeight: 160, borderRadius: 12, background: '#111' }} />
+        )}
+
         {profile.voiceIntroUrl && (
           <div className="soft-panel" style={{ padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 8 }}>
             <Volume2 size={15} color="#e11d48" />
@@ -170,11 +202,12 @@ function ProfileCard({ profile, onLike, onOpenStory, onOpenChat }) {
             <button
               className="btn btn-primary btn-sm"
               style={{ flex: 1 }}
-              disabled={profile.likedByMe}
+              disabled={profile.likedByMe || !canLike}
               onClick={() => onLike(profile)}
+              title={!canLike ? 'Read their profile for 5 seconds before liking!' : ''}
             >
               <Heart size={15} fill={profile.likedByMe ? '#fff' : 'none'} />
-              {profile.likedByMe ? 'Liked' : 'Like & Match'}
+              {profile.likedByMe ? 'Liked' : !canLike ? 'Read First (5s)...' : 'Like & Match'}
             </button>
           )}
         </div>
@@ -189,6 +222,8 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
   const [selectedProfile, setSelectedProfile] = useState(null);
   const [showFilters, setShowFilters] = useState(false);
   const [admirersData, setAdmirersData] = useState({ unlocked: false, admirers: [], unlockCostTokens: 20 });
+  const [successStories, setSuccessStories] = useState([]);
+  const flags = config?.featureFlags || {};
   const [filters, setFilters] = useState({
     minAge: 19,
     maxAge: 60,
@@ -259,6 +294,9 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
   useEffect(() => {
     loadProfiles();
     loadAdmirers();
+    apiRequest('/api/success-stories')
+      .then((res) => setSuccessStories(res.stories || []))
+      .catch(() => {});
   }, []);
 
   async function handleLike(profile) {
@@ -311,6 +349,34 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
           <span className="badge badge-rose">{profiles.length} Matches</span>
         </div>
       </div>
+
+      {/* #19 Weekly Top 3 Soulmate Picks */}
+      {flags.weeklySoulmatePicks && profiles.length > 0 && (
+        <div className="card" style={{ marginBottom: 18, padding: 16, background: 'linear-gradient(135deg, #fff1f2, #ffffff)' }}>
+          <div style={{ fontWeight: 700, fontSize: '0.92rem', marginBottom: 10, color: '#be123c' }}>
+            🌟 Your Weekly Top 3 Soulmate Picks
+          </div>
+          <div style={{ display: 'flex', gap: 12, overflowX: 'auto' }}>
+            {profiles.slice(0, 3).map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setSelectedProfile(p)}
+                className="soft-panel"
+                style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 210, textAlign: 'left', padding: 10 }}
+              >
+                <img src={p.photos?.[0]} alt={p.screenName} style={{ width: 46, height: 46, borderRadius: '50%', objectFit: 'cover' }} />
+                <div>
+                  <strong style={{ fontSize: '0.86rem' }}>@{p.screenName}, {p.age}</strong>
+                  <div style={{ fontSize: '0.75rem', color: '#e11d48', fontWeight: 700 }}>
+                    {p.matchPotential.overall}% • {p.matchPotential.tier}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Daily Check-In Streak (+5 Free Tokens on Day 7) */}
       <div
@@ -522,11 +588,27 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
             <ProfileCard
               key={p.id}
               profile={p}
+              flags={flags}
               onLike={handleLike}
               onOpenStory={setSelectedProfile}
               onOpenChat={onOpenChat}
             />
           ))}
+        </div>
+      )}
+
+      {/* #20 Couples "We Met on TalkDate" Success Wall */}
+      {flags.couplesSuccessWall && successStories.length > 0 && (
+        <div className="card" style={{ marginTop: 26 }}>
+          <h3 style={{ marginBottom: 10 }}>💕 &ldquo;We Met on TalkDate&rdquo; Success Wall</h3>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
+            {successStories.map((st) => (
+              <div key={st.id} className="soft-panel" style={{ fontSize: '0.85rem' }}>
+                <strong style={{ color: '#be123c' }}>{st.couple}</strong> • <span style={{ color: 'var(--text-soft)' }}>{st.city}</span>
+                <p style={{ marginTop: 6, color: 'var(--text-muted)' }}>&ldquo;{st.quote}&rdquo;</p>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

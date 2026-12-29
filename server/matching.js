@@ -105,16 +105,24 @@ export function calculateMatchPotential(viewer, candidate) {
   }
   const demographicsScore = Math.min(100, Math.round(demoScore));
 
-  // Weighted Overall Match Potential
+  // Weighted Overall Match Potential (respects user's #13 Matrix Importance Weights if set)
+  const w = viewer.matrixWeights || {};
+  const wHob = Number(w.hobbies ?? 30);
+  const wMat = Number(w.matrix ?? 25);
+  const wLif = Number(w.lifestyle ?? 25);
+  const wDem = Number(w.demographics ?? 20);
+  const wSum = wHob + wMat + wLif + wDem || 100;
+
   const overall = Math.min(
     99,
     Math.max(
       32,
       Math.round(
-        hobbiesScore * 0.3 +
-          matrixScore * 0.25 +
-          lifestyleScore * 0.25 +
-          demographicsScore * 0.2
+        (hobbiesScore * wHob +
+          matrixScore * wMat +
+          lifestyleScore * wLif +
+          demographicsScore * wDem) /
+          wSum
       )
     )
   );
@@ -145,9 +153,25 @@ export function calculateMatchPotential(viewer, candidate) {
   else if (overall >= 76) tier = 'High Chemistry';
   else if (overall >= 62) tier = 'Strong Potential';
 
+  // #11 AI "Why You'd Click" 2-sentence personalized summary
+  const hobbyPhrase =
+    sharedHobbies.length > 0
+      ? `bond naturally over ${sharedHobbies.slice(0, 2).join(' & ')}`
+      : `bring complementary interests to the table`;
+  const goalPhrase =
+    vLife.relationshipGoal && vLife.relationshipGoal === cLife.relationshipGoal
+      ? `both looking for ${cLife.relationshipGoal}`
+      : `${matrixScore}% aligned in personality rhythm`;
+  const aiSummary = `You and @${candidate.screenName || 'this match'} ${hobbyPhrase} while being ${goalPhrase}. ${
+    sameCity
+      ? `Being in ${candidate.location} makes turning a 5-minute video date into a real coffee date effortless.`
+      : `Your ${overall}% Matrix score signals strong conversation chemistry worth exploring on a live video date.`
+  }`;
+
   return {
     overall,
     tier,
+    aiSummary,
     sharedHobbies,
     highlights: highlights.slice(0, 4),
     breakdown: {

@@ -15,6 +15,10 @@ import {
   SUBSCRIPTION_PRICE_CAD,
   SUBSCRIPTION_PRICE_TOKENS,
   EXTRA_PHOTO_SLOT_PRICES,
+  VIRTUAL_GIFTS,
+  CITY_DATE_SPOTS,
+  FEATURE_FLAG_CATALOG,
+  DEFAULT_FEATURE_FLAGS,
   MEMBERSHIP_PLANS,
   TOKEN_BUNDLES,
   CANADIAN_CITIES,
@@ -307,6 +311,7 @@ function adminMiddleware(req, res, next) {
 
 // ── Public Config ──────────────────────────────────────────────────────────
 app.get('/api/config', (_req, res) => {
+  const db = loadDb();
   res.json({
     subscriptionPriceCad: SUBSCRIPTION_PRICE_CAD,
     subscriptionPriceTokens: SUBSCRIPTION_PRICE_TOKENS,
@@ -320,6 +325,10 @@ app.get('/api/config', (_req, res) => {
     boostCostTokens: 25,
     referralBonusTokens: 50,
     extraPhotoSlotPrices: EXTRA_PHOTO_SLOT_PRICES,
+    virtualGifts: VIRTUAL_GIFTS,
+    cityDateSpots: CITY_DATE_SPOTS,
+    featureFlags: db.featureFlags || DEFAULT_FEATURE_FLAGS,
+    featureFlagCatalog: FEATURE_FLAG_CATALOG,
     cities: CANADIAN_CITIES,
     sexOptions: SEX_OPTIONS,
     genderOptions: GENDER_OPTIONS,
@@ -715,6 +724,184 @@ app.get('/api/webrtc/ice-servers', authMiddleware, async (_req, res) => {
   res.json(data);
 });
 
+// ── 20 Next-Gen Feature Endpoints (Toggleable from Admin Panel) ────────────
+// #9 Gold ID + Selfie Verification Request
+app.post('/api/profile/gold-verify-request', authMiddleware, (req, res) => {
+  const { idDocUrl = '' } = req.body || {};
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  user.goldVerifyStatus = 'pending';
+  user.goldIdDocUrl = idDocUrl;
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(user) });
+});
+
+app.post('/api/admin/users/:userId/gold-verify', authMiddleware, adminMiddleware, (req, res) => {
+  const { approved = true } = req.body || {};
+  const db = loadDb();
+  const target = db.users.find((u) => u.id === req.params.userId);
+  if (!target) return res.status(404).json({ error: 'Member not found.' });
+  target.goldVerified = Boolean(approved);
+  target.goldVerifyStatus = approved ? 'approved' : 'rejected';
+  saveDb(db);
+  res.json({ userId: target.id, goldVerified: target.goldVerified });
+});
+
+// #12 30-Second Video Profile Prompt
+app.post('/api/profile/video-intro', authMiddleware, (req, res) => {
+  const { videoDataUrl = '', prompt = '' } = req.body || {};
+  if (videoDataUrl && String(videoDataUrl).length > 4 * 1024 * 1024) {
+    return res.status(400).json({ error: 'Video prompt is too large (keep under 15–30 seconds).' });
+  }
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  user.videoIntroUrl = videoDataUrl;
+  user.videoIntroPrompt = String(prompt || '').slice(0, 140);
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(user) });
+});
+
+// #14 Wingman Friend Endorsement
+app.post('/api/profile/endorsement', authMiddleware, (req, res) => {
+  const { friendName = '', quote = '' } = req.body || {};
+  const check = moderateText(`${friendName} ${quote}`, 'Wingman Endorsement');
+  if (!check.allowed) return res.status(400).json({ error: check.reason });
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  user.wingmanEndorsement = quote.trim()
+    ? { friendName: friendName.trim() || 'Verified Friend', quote: quote.trim().slice(0, 220) }
+    : null;
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(user) });
+});
+
+// #6 Safe-Date Emergency Check-In
+app.get('/api/safety/checkins/mine', authMiddleware, (req, res) => {
+  const db = loadDb();
+  res.json({ checkIns: (db.safeDateCheckIns || []).filter((c) => c.userId === req.user.id).slice(0, 10) });
+});
+
+app.post('/api/safety/checkin', authMiddleware, (req, res) => {
+  const { matchScreenName = '', venue = '', dateTime = '', friendContact = '' } = req.body || {};
+  if (!venue.trim() || !friendContact.trim()) {
+    return res.status(400).json({ error: 'Venue and trusted friend contact are required.' });
+  }
+  const db = loadDb();
+  const entry = {
+    id: `safe-${uuidv4().slice(0, 8)}`,
+    userId: req.user.id,
+    screenName: `@${req.user.screenName}`,
+    matchScreenName,
+    venue: venue.trim(),
+    dateTime: dateTime || new Date().toISOString(),
+    friendContact: friendContact.trim(),
+    status: 'Active',
+    createdAt: new Date().toISOString()
+  };
+  db.safeDateCheckIns = db.safeDateCheckIns || [];
+  db.safeDateCheckIns.unshift(entry);
+  saveDb(db);
+  res.status(201).json({ checkIn: entry });
+});
+
+app.post('/api/safety/checkin/:id/status', authMiddleware, (req, res) => {
+  const { status = 'Safe' } = req.body || {};
+  const db = loadDb();
+  const item = (db.safeDateCheckIns || []).find((c) => c.id === req.params.id && c.userId === req.user.id);
+  if (!item) return res.status(404).json({ error: 'Check-in not found.' });
+  item.status = status;
+  saveDb(db);
+  res.json({ checkIn: item });
+});
+
+// #16 Virtual Token Gifts in Chat
+app.post('/api/billing/send-gift', authMiddleware, (req, res) => {
+  const { targetUserId, giftId, note = '' } = req.body || {};
+  const gift = VIRTUAL_GIFTS.find((g) => g.id === giftId);
+  if (!gift) return res.status(404).json({ error: 'Gift not found.' });
+  const db = loadDb();
+  const sender = db.users.find((u) => u.id === req.user.id);
+  if ((sender.tokenBalance || 0) < gift.tokens) {
+    return res.status(402).json({ error: `You need ${gift.tokens} Tokens to send ${gift.name}.` });
+  }
+  sender.tokenBalance -= gift.tokens;
+  sender.billingHistory = sender.billingHistory || [];
+  sender.billingHistory.unshift({
+    id: `inv-gft-${uuidv4().slice(0, 6)}`,
+    date: new Date().toISOString(),
+    category: 'gift',
+    item: `Virtual Gift: ${gift.symbol} ${gift.name}`,
+    amountCad: 0,
+    tokensUsed: gift.tokens,
+    paymentMethod: 'TalkDate Tokens',
+    status: 'Sent'
+  });
+
+  const msg = {
+    id: `msg-${uuidv4().slice(0, 8)}`,
+    from: sender.id,
+    to: targetUserId,
+    text: note.trim() || `Sent you a ${gift.name} gift!`,
+    emoji: {
+      id: gift.id,
+      symbol: gift.symbol,
+      label: `${gift.name} (${gift.tokens} 🪙 Gift)`,
+      effect: 'burst',
+      paid: true,
+      packName: 'Virtual Gift'
+    },
+    createdAt: new Date().toISOString()
+  };
+  db.messages.push(msg);
+  saveDb(db);
+  sendToUserWs(targetUserId, { type: 'chat_message', message: msg });
+  sendPushToUser(targetUserId, {
+    title: `🎁 @${sender.screenName} sent you a ${gift.symbol} ${gift.name}!`,
+    body: msg.text,
+    tag: `gift-${sender.id}`
+  });
+  res.status(201).json({ user: sanitizeSelfUser(sender), message: msg });
+});
+
+// #20 Couples Success Wall & Pause Mode
+app.get('/api/success-stories', authMiddleware, (_req, res) => {
+  const db = loadDb();
+  res.json({ stories: (db.successStories || []).slice(0, 20) });
+});
+
+app.post('/api/success-stories', authMiddleware, (req, res) => {
+  const { partnerScreenName = '', quote = '' } = req.body || {};
+  const check = moderateText(quote, 'Success Story');
+  if (!check.allowed) return res.status(400).json({ error: check.reason });
+  if (!quote.trim()) return res.status(400).json({ error: 'Please share a short story!' });
+  const db = loadDb();
+  const story = {
+    id: `story-${uuidv4().slice(0, 8)}`,
+    couple: partnerScreenName ? `@${req.user.screenName} & ${partnerScreenName}` : `@${req.user.screenName}`,
+    city: req.user.location,
+    quote: quote.trim().slice(0, 320),
+    createdAt: new Date().toISOString()
+  };
+  db.successStories = db.successStories || [];
+  db.successStories.unshift(story);
+  saveDb(db);
+  res.status(201).json({ story });
+});
+
+// Admin: Toggle any of the 20 Feature Flags Live (Testing <-> Production)
+app.post('/api/admin/feature-flags', authMiddleware, adminMiddleware, (req, res) => {
+  const { flags = {} } = req.body || {};
+  const db = loadDb();
+  db.featureFlags = { ...DEFAULT_FEATURE_FLAGS, ...(db.featureFlags || {}) };
+  for (const [k, v] of Object.entries(flags)) {
+    if (k in DEFAULT_FEATURE_FLAGS) {
+      db.featureFlags[k] = Boolean(v);
+    }
+  }
+  saveDb(db);
+  res.json({ featureFlags: db.featureFlags });
+});
+
 // ── 15-Second Voice Intro Audio Bio ────────────────────────────────────────
 app.post('/api/profile/voice-intro', authMiddleware, (req, res) => {
   const { audioDataUrl = '' } = req.body || {};
@@ -1029,6 +1216,8 @@ app.put('/api/profile', authMiddleware, (req, res) => {
     'hobbies',
     'lifestyle',
     'matrix',
+    'matrixWeights',
+    'paused',
     'photos'
   ];
   if (updates.screenName) {
@@ -1074,7 +1263,7 @@ app.get('/api/discover', authMiddleware, (req, res) => {
 
   const nowMs = Date.now();
   const results = db.users
-    .filter((u) => u.id !== viewer.id && !u.isAdmin && !u.suspended && !isBlockedBetween(viewer, u))
+    .filter((u) => u.id !== viewer.id && !u.isAdmin && !u.suspended && !u.paused && !isBlockedBetween(viewer, u))
     .filter((u) => {
       if (minAge && u.age < Number(minAge)) return false;
       if (maxAge && u.age > Number(maxAge)) return false;
@@ -1614,7 +1803,9 @@ app.post('/api/video-events', authMiddleware, (req, res) => {
     ageRange = '21 – 45',
     roundSeconds = 300,
     startsAt,
-    endsAt
+    endsAt,
+    isGroupLounge = false,
+    vipCode = ''
   } = req.body || {};
 
   if (!title?.trim()) return res.status(400).json({ error: 'Event title is required.' });
@@ -1653,6 +1844,8 @@ app.post('/api/video-events', authMiddleware, (req, res) => {
     locationScope,
     ageRange,
     roundSeconds: Number(roundSeconds) || 300,
+    isGroupLounge: Boolean(isGroupLounge),
+    vipCode: String(vipCode || '').trim().slice(0, 32),
     attendeeSeed: 1,
     aiMonitored: true,
     tags: ['Community Hosted', 'AI Monitored', locationScope],
@@ -1803,6 +1996,8 @@ app.get('/api/admin/overview', authMiddleware, adminMiddleware, (_req, res) => {
       createdAt: u.createdAt
     })),
     events: eventsWithStatus,
+    featureFlags: db.featureFlags || DEFAULT_FEATURE_FLAGS,
+    featureFlagCatalog: FEATURE_FLAG_CATALOG,
     flaggedMessages: (db.flaggedMessages || []).slice(0, 60),
     issues: (db.issues || []).slice(0, 50),
     disputes: (db.disputes || []).slice(0, 50),

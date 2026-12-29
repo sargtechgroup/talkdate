@@ -28,6 +28,23 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  // #18 AI 500-Word Bio Coach state
+  const [showBioCoach, setShowBioCoach] = useState(false);
+  const [coachPassion, setCoachPassion] = useState('');
+  const [coachWeekend, setCoachWeekend] = useState('');
+  const [coachValues, setCoachValues] = useState('');
+
+  function buildCoachedBio() {
+    const p = coachPassion.trim() || 'exploring creative projects, good food, and meaningful conversations';
+    const w = coachWeekend.trim() || 'slow coffee mornings, exploring local trails, and cooking dinner with friends';
+    const v = coachValues.trim() || 'honesty, kindness, curiosity, and showing up for the people I care about';
+    const name = form.screenName.trim() ? `@${form.screenName.trim()}` : 'here';
+    const loc = form.location.trim() || 'Canada';
+    const draft = `Hi there — I'm ${name}, based in ${loc}, and I joined TalkDate because I genuinely believe real relationships start with depth, honesty, and actually getting to know the person behind the photos. Swipe apps never felt right to me because you cannot sum up a whole human being in three words. So here is the real, unfiltered story of who I am, what lights me up, and what I am hoping to build with the right partner.\n\nFirst, what I am most passionate about right now is ${p}. Whether I am diving into that after a busy week or sharing it with someone who is curious about the world, it keeps me energized, grounded, and constantly learning. I love people who have something they geek out about too — whether it is completely different from my own interests or something we can experience side by side. Curiosity is one of the most attractive qualities a person can have, and I love asking questions, hearing stories, and discovering new perspectives.\n\nIf you want to picture what a great weekend looks like with me, think ${w}. I enjoy a healthy balance between spontaneous adventures and cozy, unhurried time where we can just talk for hours without checking our phones. I appreciate the small moments just as much as the big trips: trying a new neighborhood coffee shop, laughing over a recipe that did not quite go as planned, or turning an ordinary Tuesday evening into something memorable simply because we are in good company.\n\nWhen it comes to relationships and the kind of life I want to build, my core values center around ${v}. Communication matters deeply to me — being able to talk openly about how we feel, navigate challenges as a team, and celebrate each other's wins without ego. I am looking for a genuine 19+ connection with someone emotionally mature, warm, and ready for something real rather than endless small talk that goes nowhere.\n\nThat is also why I love TalkDate's live video dating events and compatibility matrix: you can feel real chemistry face-to-face right away instead of texting for three weeks only to realize the vibe isn't there. I am excited to meet someone who values laughter, loyalty, mutual respect, and building shared memories across seasons of life.\n\nIf anything in my story resonated with you, send me a message, share a fun question, or invite me to a video date! Tell me what has been making you smile lately, what your favorite way to spend a Sunday is, or the one thing you could talk about for an hour straight. I promise to read your full story with the same care and show up as my authentic self from day one. Looking forward to meeting you soon and seeing where a real conversation can take us!`;
+    setForm((prev) => ({ ...prev, bio: draft }));
+    setShowBioCoach(false);
+    showToast('✨ AI Bio Coach drafted your personalized 500+ word story! Feel free to customize it.');
+  }
   const [showDisputeModal, setShowDisputeModal] = useState(false);
   const [disputeEmail, setDisputeEmail] = useState('');
   const [disputeScreen, setDisputeScreen] = useState('');
@@ -639,17 +656,51 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
                 </div>
 
                 <div className="field">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                     <label>Your Story (Minimum {minWords} words required)</label>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => setForm({ ...form, bio: STARTER_BIO_DRAFT })}
-                      title="Fill a starter 500+ word template you can personalize"
-                    >
-                      <Wand2 size={14} /> Use Starter Template
-                    </button>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      {config?.featureFlags?.aiBioCoach !== false && (
+                        <button
+                          type="button"
+                          className="btn btn-gold btn-sm"
+                          onClick={() => setShowBioCoach((v) => !v)}
+                        >
+                          <Sparkles size={14} /> AI Bio Coach
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setForm({ ...form, bio: STARTER_BIO_DRAFT })}
+                        title="Fill a starter 500+ word template you can personalize"
+                      >
+                        <Wand2 size={14} /> Starter Template
+                      </button>
+                    </div>
                   </div>
+                  {showBioCoach && config?.featureFlags?.aiBioCoach !== false && (
+                    <div className="soft-panel" style={{ background: '#fffbeb', borderColor: '#fde68a', display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 8 }}>
+                      <strong style={{ fontSize: '0.84rem', color: '#92400e' }}>✨ AI 500-Word Bio Coach — Answer 3 Quick Prompts</strong>
+                      <input
+                        placeholder="1. What are you most passionate about? (e.g. dogs, jazz, cooking)"
+                        value={coachPassion}
+                        onChange={(e) => setCoachPassion(e.target.value)}
+                      />
+                      <input
+                        placeholder="2. What does your ideal weekend look like?"
+                        value={coachWeekend}
+                        onChange={(e) => setCoachWeekend(e.target.value)}
+                      />
+                      <input
+                        placeholder="3. What values matter most in a partner?"
+                        value={coachValues}
+                        onChange={(e) => setCoachValues(e.target.value)}
+                      />
+                      <button type="button" className="btn btn-primary btn-sm" onClick={buildCoachedBio}>
+                        Generate Personalized 500+ Word Bio
+                      </button>
+                    </div>
+                  )}
                   <textarea
                     rows={10}
                     placeholder="Tell potential matches about your life, passions, values, favorite memories, and what you're looking for in a real relationship (minimum 500 words)..."

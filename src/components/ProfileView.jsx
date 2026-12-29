@@ -17,14 +17,26 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
     photos: user.photos || [],
     hobbies: user.hobbies || [],
     lifestyle: user.lifestyle || {},
+    paused: Boolean(user.paused),
     matrix: user.matrix || {
       socialEnergy: 5,
       spontaneity: 5,
       ambition: 5,
       outdoorsiness: 5,
       romance: 5
+    },
+    matrixWeights: user.matrixWeights || {
+      socialEnergy: 2,
+      spontaneity: 2,
+      ambition: 2,
+      outdoorsiness: 2,
+      romance: 2
     }
   });
+  const flags = config?.featureFlags || {};
+  const [wingmanName, setWingmanName] = useState(user.wingmanEndorsement?.friendName || '');
+  const [wingmanQuote, setWingmanQuote] = useState(user.wingmanEndorsement?.quote || '');
+  const [videoIntroUrl, setVideoIntroUrl] = useState(user.videoIntroUrl || '');
   const [saving, setSaving] = useState(false);
   const [verifyCode, setVerifyCode] = useState('');
   const [verifySent, setVerifySent] = useState(false);
@@ -109,6 +121,59 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
       setVoiceUrl('');
       onUserUpdate(res.user);
       showToast('Voice Intro removed.');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleRequestGoldVerify() {
+    try {
+      const res = await apiRequest('/api/profile/gold-verify-request', { method: 'POST' });
+      onUserUpdate(res.user);
+      showToast(res.message || 'Gold ID Verification requested!');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function handleVideoIntroUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) {
+      showToast('Please choose a short clip under 4 MB (~15-30 seconds).');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onloadend = async () => {
+      if (typeof reader.result === 'string') {
+        try {
+          const res = await apiRequest('/api/profile/video-intro', {
+            method: 'POST',
+            body: JSON.stringify({ videoDataUrl: reader.result })
+          });
+          setVideoIntroUrl(reader.result);
+          onUserUpdate(res.user);
+          showToast('🎬 30-Second Video Profile Prompt saved!');
+        } catch (err) {
+          showToast(err.message);
+        }
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleSaveWingman() {
+    if (!wingmanName.trim() || !wingmanQuote.trim()) {
+      showToast('Enter your friend name and short endorsement quote.');
+      return;
+    }
+    try {
+      const res = await apiRequest('/api/profile/endorsement', {
+        method: 'POST',
+        body: JSON.stringify({ friendName: wingmanName, quote: wingmanQuote })
+      });
+      onUserUpdate(res.user);
+      showToast('🤝 Wingman Endorsement published to your profile!');
     } catch (err) {
       showToast(err.message);
     }
@@ -344,6 +409,98 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
           </button>
         )}
       </div>
+
+      {/* #9 Gold ID + Selfie Double-Verification Tier */}
+      {flags.goldIdVerification && (
+        <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#fffbeb', borderColor: '#fde68a' }}>
+          <div>
+            <strong style={{ color: '#92400e' }}>🛡️ Gold ID + Selfie Double-Verification</strong>
+            <div style={{ fontSize: '0.82rem', color: '#78350f' }}>
+              {user.goldVerified
+                ? 'Your Gold Verified badge is active — highest trust tier on TalkDate!'
+                : user.goldVerifyStatus === 'pending'
+                ? 'Pending Site Admin approval. You will get your Gold badge shortly.'
+                : 'Request Admin Gold ID review on top of your Selfie Verification for maximum match trust.'}
+            </div>
+          </div>
+          {user.goldVerified ? (
+            <span className="badge badge-gold">🛡️ Gold Verified</span>
+          ) : user.goldVerifyStatus === 'pending' ? (
+            <span className="badge badge-purple">Pending Review</span>
+          ) : (
+            <button type="button" className="btn btn-gold btn-sm" onClick={handleRequestGoldVerify}>
+              Request Gold ID Badge
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* #12 30-Second Video Profile Prompt */}
+      {flags.videoProfilePrompts && (
+        <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <strong>🎬 30-Second Video Profile Prompt</strong>
+            <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              Upload a short 15–30s clip answering &ldquo;What&apos;s your ideal weekend?&rdquo; so matches see your real energy.
+            </div>
+            {videoIntroUrl && (
+              <video controls playsInline src={videoIntroUrl} style={{ marginTop: 10, width: '100%', maxWidth: 280, maxHeight: 170, borderRadius: 12, background: '#111' }} />
+            )}
+          </div>
+          <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+            <Upload size={14} /> {videoIntroUrl ? 'Replace Video Clip' : 'Upload 30s Clip'}
+            <input type="file" accept="video/*" style={{ display: 'none' }} onChange={handleVideoIntroUpload} />
+          </label>
+        </div>
+      )}
+
+      {/* #14 Wingman Friend Endorsement */}
+      {flags.wingmanEndorsements && (
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <strong>🤝 Wingman Friend Endorsement</strong>
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+            Add a genuine 1-sentence vouch from a close friend to show on your Discover card.
+          </div>
+          <div className="form-grid">
+            <input
+              placeholder="Friend's First Name (e.g. Sarah)"
+              value={wingmanName}
+              onChange={(e) => setWingmanName(e.target.value)}
+            />
+            <input
+              placeholder="e.g. Best cook I know & always makes everyone laugh!"
+              value={wingmanQuote}
+              onChange={(e) => setWingmanQuote(e.target.value)}
+            />
+          </div>
+          <div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={handleSaveWingman}>
+              Save Wingman Quote
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* #20 Pause My Profile ("Met Someone!") Mode */}
+      {flags.couplesSuccessWall && (
+        <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <div>
+            <strong>💑 Pause My Profile (&ldquo;Met Someone!&rdquo; Mode)</strong>
+            <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              Hide your card from Discover while keeping your current matches &amp; chats active. Click Save Changes after toggling.
+            </div>
+          </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: '0.86rem', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={Boolean(form.paused)}
+              onChange={(e) => setForm({ ...form, paused: e.target.checked })}
+              style={{ width: 18, height: 18 }}
+            />
+            {form.paused ? 'Profile Paused' : 'Visible in Discover'}
+          </label>
+        </div>
+      )}
 
       {/* Email Verification Status */}
       <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -610,6 +767,31 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
                   }
                   style={{ padding: 0, accentColor: '#e11d48' }}
                 />
+                {flags.matrixImportanceWeights && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, fontSize: '0.76rem' }}>
+                    <span style={{ color: 'var(--text-soft)' }}>Match Weight:</span>
+                    {[
+                      { v: 1, label: '1× Normal' },
+                      { v: 2, label: '2× Important' },
+                      { v: 3, label: '3× Must-Have' }
+                    ].map((opt) => (
+                      <button
+                        key={opt.v}
+                        type="button"
+                        className={`chip ${(form.matrixWeights?.[dim.key] ?? 2) === opt.v ? 'selected' : ''}`}
+                        style={{ padding: '2px 8px', fontSize: '0.72rem' }}
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            matrixWeights: { ...(form.matrixWeights || {}), [dim.key]: opt.v }
+                          })
+                        }
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>

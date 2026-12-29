@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Send, Smile, Lock, Crown, Sparkles, Video, ArrowLeft, Ban, UserX, Check, CheckCheck, BadgeCheck } from 'lucide-react';
+import { Send, Smile, Lock, Crown, Sparkles, Video, ArrowLeft, Ban, UserX, Check, CheckCheck, BadgeCheck, Gift, MapPin, Calendar } from 'lucide-react';
 import { apiRequest } from '../api.js';
 
 const ICEBREAKERS = [
@@ -27,10 +27,63 @@ export default function ChatView({
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
   const [showEmojiTray, setShowEmojiTray] = useState(false);
+  const [showGiftTray, setShowGiftTray] = useState(false);
+  const [showDatePlanner, setShowDatePlanner] = useState(false);
   const [selectedEmoji, setSelectedEmoji] = useState(null);
   const [partnerTyping, setPartnerTyping] = useState(false);
+  const flags = config?.featureFlags || {};
   const typingTimeoutRef = useRef(null);
   const endRef = useRef(null);
+
+  async function handleSendGift(gift) {
+    if (!activePartner) return;
+    try {
+      const res = await apiRequest('/api/billing/send-gift', {
+        method: 'POST',
+        body: JSON.stringify({ targetUserId: activePartner.id, giftId: gift.id })
+      });
+      onUserUpdate(res.user);
+      setMessages((prev) => [...prev, res.message]);
+      setShowGiftTray(false);
+      showToast(`🎁 Sent ${gift.symbol} ${gift.name} (${gift.tokens} Tokens)!`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleGracefulClose() {
+    if (!activePartner) return;
+    if (!window.confirm(`Send a polite closing note and unmatch @${activePartner.screenName}?`)) return;
+    try {
+      await apiRequest(`/api/messages/${activePartner.id}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          text: 'Thank you so much for chatting with me! I did not feel a romantic spark, so I am going to gracefully step back—wishing you the very best on TalkDate.'
+        })
+      }).catch(() => {});
+      await apiRequest(`/api/users/${activePartner.id}/unmatch`, { method: 'POST' });
+      showToast('Sent polite close & unmatched.');
+      setActivePartner(null);
+      setMobileShowThread(false);
+      loadMatches();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function downloadVideoCalendarInvite() {
+    if (!activePartner) return;
+    const start = new Date(Date.now() + 24 * 3600 * 1000);
+    const end = new Date(start.getTime() + 30 * 60 * 1000);
+    const fmt = (d) => d.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+    const ics = `BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nDTSTART:${fmt(start)}\nDTEND:${fmt(end)}\nSUMMARY:TalkDate Video Date with @${activePartner.screenName}\nDESCRIPTION:Join live on TalkDate!\nEND:VEVENT\nEND:VCALENDAR`;
+    const blob = new Blob([ics], { type: 'text/calendar' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `TalkDate-${activePartner.screenName}.ics`;
+    a.click();
+    showToast('📅 Calendar invite downloaded!');
+  }
 
   const ownedPacks = new Set(user.ownedEmojiPacks || []);
 
@@ -328,6 +381,36 @@ export default function ChatView({
                   >
                     <Video size={14} /> Video Date
                   </button>
+                  {flags.scheduledVideoCalendar && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={downloadVideoCalendarInvite}
+                      title="Save Video Date Calendar Invite (.ics)"
+                    >
+                      <Calendar size={14} />
+                    </button>
+                  )}
+                  {flags.cityDatePlanner && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setShowDatePlanner((v) => !v)}
+                      title="Curated City First-Date Planner"
+                    >
+                      <MapPin size={14} />
+                    </button>
+                  )}
+                  {flags.antiGhostingClose && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={handleGracefulClose}
+                      title="Polite Anti-Ghosting Close"
+                    >
+                      🤝 Close
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
@@ -399,6 +482,55 @@ export default function ChatView({
                 )}
                 <div ref={endRef} />
               </div>
+
+              {/* #15 City Date Planner Tray */}
+              {showDatePlanner && flags.cityDatePlanner && (
+                <div style={{ borderTop: '1px solid var(--border)', padding: '10px 16px', background: '#fff1f2' }}>
+                  <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#be123c', marginBottom: 6 }}>
+                    📍 CURATED FIRST-DATE IDEAS ({activePartner.location})
+                  </div>
+                  <div className="chip-grid">
+                    {(
+                      config?.cityDateSpots?.[activePartner.location?.split(',')[0]?.trim()] ||
+                      config?.cityDateSpots?.Default ||
+                      ['Local Coffee Shop Walk', 'Art Gallery & Dinner']
+                    ).map((spot) => (
+                      <button
+                        key={spot}
+                        type="button"
+                        className="chip selected"
+                        onClick={() => {
+                          setText(`Would you like to meet for a first date at: ${spot}?`);
+                          setShowDatePlanner(false);
+                        }}
+                      >
+                        📍 {spot}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* #16 Virtual Token Gifts Tray */}
+              {showGiftTray && flags.virtualTokenGifts && (
+                <div style={{ borderTop: '1px solid var(--border)', padding: '10px 16px', background: '#fffbeb' }}>
+                  <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#b45309', marginBottom: 6 }}>
+                    🎁 SEND A VIRTUAL TOKEN GIFT TO @{activePartner.screenName}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {(config?.virtualGifts || []).map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        className="btn btn-gold btn-sm"
+                        onClick={() => handleSendGift(g)}
+                      >
+                        {g.symbol} {g.name} ({g.tokens} 🪙)
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Emoji Tray */}
               {showEmojiTray && (
@@ -523,6 +655,16 @@ export default function ChatView({
                 >
                   <Smile size={16} />
                 </button>
+                {flags.virtualTokenGifts && (
+                  <button
+                    type="button"
+                    className="btn btn-gold btn-sm"
+                    onClick={() => setShowGiftTray((v) => !v)}
+                    title="Send Virtual Token Gift"
+                  >
+                    <Gift size={15} />
+                  </button>
+                )}
                 {selectedEmoji && (
                   <span className="badge badge-gold" style={{ cursor: 'pointer' }} onClick={() => setSelectedEmoji(null)}>
                     {selectedEmoji.symbol} {selectedEmoji.label} ×

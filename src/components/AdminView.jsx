@@ -16,11 +16,12 @@ import {
   Gift,
   Eye,
   Printer,
-  X
+  X,
+  Sliders
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
 
-export default function AdminView({ showToast }) {
+export default function AdminView({ onFlagsUpdated, showToast }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [section, setSection] = useState('profits'); // profits | members | rooms | moderation | issues
@@ -104,6 +105,49 @@ export default function AdminView({ showToast }) {
     }
   }
 
+  async function handleToggleFlag(key, nextVal) {
+    try {
+      const res = await apiRequest('/api/admin/feature-flags', {
+        method: 'POST',
+        body: JSON.stringify({ flags: { [key]: nextVal } })
+      });
+      setData((prev) => ({ ...prev, featureFlags: res.featureFlags }));
+      onFlagsUpdated?.(res.featureFlags);
+      showToast(`${key} ${nextVal ? 'ACTIVATED (Live)' : 'DEACTIVATED (Hidden)'}!`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleBulkFlags(enabled) {
+    const all = {};
+    for (const f of data?.featureFlagCatalog || []) all[f.key] = enabled;
+    try {
+      const res = await apiRequest('/api/admin/feature-flags', {
+        method: 'POST',
+        body: JSON.stringify({ flags: all })
+      });
+      setData((prev) => ({ ...prev, featureFlags: res.featureFlags }));
+      onFlagsUpdated?.(res.featureFlags);
+      showToast(enabled ? 'All 20 features ACTIVATED!' : 'All 20 beta features DEACTIVATED!');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleGoldApprove(memberId, approved) {
+    try {
+      await apiRequest(`/api/admin/users/${memberId}/gold-verify`, {
+        method: 'POST',
+        body: JSON.stringify({ approved })
+      });
+      showToast(approved ? 'Gold ID Verification APPROVED!' : 'Gold ID Verification rejected.');
+      loadOverview();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
   async function handleToggleRoom(evt) {
     const closing = evt.status !== 'CLOSED';
     try {
@@ -157,6 +201,8 @@ export default function AdminView({ showToast }) {
     stats,
     members,
     events = [],
+    featureFlags = {},
+    featureFlagCatalog = [],
     flaggedMessages = [],
     issues = [],
     disputes = [],
@@ -221,6 +267,7 @@ export default function AdminView({ showToast }) {
       {/* Sub-Navigation Tabs */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {[
+          { id: 'flags', label: `Feature Flags (${Object.values(featureFlags).filter(Boolean).length}/20)`, icon: Sliders },
           { id: 'profits', label: 'Profits & Analytics', icon: DollarSign },
           { id: 'members', label: `Members & Grants (${members.length})`, icon: Users },
           { id: 'rooms', label: `Rooms & 7-Day Video (${videoRecordings.length})`, icon: Video },
@@ -239,6 +286,63 @@ export default function AdminView({ showToast }) {
           );
         })}
       </div>
+
+      {/* 0. LIVE FEATURE FLAGS CONTROL CENTER (20 FEATURES) */}
+      {section === 'flags' && (
+        <div className="card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <h3>Feature Flags Control Center (20 Features)</h3>
+              <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                Activate or deactivate any feature live across Web, Android &amp; iOS as it moves out of testing. Saved to Azure Cosmos DB.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button className="btn btn-primary btn-sm" onClick={() => handleBulkFlags(true)}>
+                Activate All 20
+              </button>
+              <button className="btn btn-secondary btn-sm" onClick={() => handleBulkFlags(false)}>
+                Deactivate All
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))', gap: 12 }}>
+            {featureFlagCatalog.map((f) => {
+              const isOn = Boolean(featureFlags[f.key]);
+              return (
+                <div
+                  key={f.key}
+                  className="soft-panel"
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                    borderColor: isOn ? '#a7f3d0' : 'var(--border)',
+                    background: isOn ? '#f0fdf4' : 'var(--bg-subtle)'
+                  }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                      <span className="badge badge-purple" style={{ fontSize: '0.66rem' }}>{f.category}</span>
+                      <strong style={{ fontSize: '0.86rem' }}>{f.name}</strong>
+                    </div>
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>{f.description}</div>
+                  </div>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${isOn ? 'btn-primary' : 'btn-secondary'}`}
+                    onClick={() => handleToggleFlag(f.key, !isOn)}
+                  >
+                    {isOn ? 'LIVE' : 'OFF'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* 1. PROFITS & ANALYTICS */}
       {section === 'profits' && (
@@ -344,9 +448,17 @@ export default function AdminView({ showToast }) {
                     <span className={`badge ${m.suspended ? 'badge-rose' : 'badge-emerald'}`}>
                       {m.suspended ? 'Suspended' : 'Active'}
                     </span>
+                    {m.goldVerified && (
+                      <div style={{ marginTop: 4 }}><span className="badge badge-gold">🛡️ Gold ID</span></div>
+                    )}
                   </td>
                   <td style={{ padding: 8, textAlign: 'right' }}>
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                      {m.goldVerifyStatus === 'pending' && !m.goldVerified && (
+                        <button className="btn btn-gold btn-sm" onClick={() => handleGoldApprove(m.id, true)}>
+                          ✓ Approve Gold ID
+                        </button>
+                      )}
                       <button className="btn btn-secondary btn-sm" onClick={() => openMemberDossier(m.id)}>
                         <Eye size={13} /> Comments &amp; Videos
                       </button>

@@ -3,7 +3,7 @@ import path from 'path';
 import bcrypt from 'bcryptjs';
 import { MongoClient } from 'mongodb';
 import { fileURLToPath } from 'url';
-import { SEED_USERS, INITIAL_VIDEO_EVENTS } from './data.js';
+import { SEED_USERS, INITIAL_VIDEO_EVENTS, DEFAULT_FEATURE_FLAGS } from './data.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -130,6 +130,17 @@ function createInitialDb() {
     bannedIps: [],
     videoRecordings: [],
     videoQuestionnaires: [],
+    safeDateCheckIns: [],
+    successStories: [
+      {
+        id: 'story-seed-1',
+        couple: '@SarahTO & @DevonMTL',
+        city: 'Toronto, ON',
+        quote: 'We met during a Friday Foodies Video Speed-Date, hit 94% on the Compatibility Matrix, and just celebrated 6 months together!',
+        createdAt: new Date(Date.now() - 86400000 * 5).toISOString()
+      }
+    ],
+    featureFlags: { ...DEFAULT_FEATURE_FLAGS },
     vapidKeys: null
   };
 }
@@ -254,6 +265,33 @@ function migrateDbIfNeeded(db) {
   if (!Array.isArray(db.videoQuestionnaires)) {
     db.videoQuestionnaires = [];
     changed = true;
+  }
+  if (!Array.isArray(db.safeDateCheckIns)) {
+    db.safeDateCheckIns = [];
+    changed = true;
+  }
+  if (!Array.isArray(db.successStories)) {
+    db.successStories = [
+      {
+        id: 'story-seed-1',
+        couple: '@SarahTO & @DevonMTL',
+        city: 'Toronto, ON',
+        quote: 'We met during a Friday Foodies Video Speed-Date, hit 94% on the Compatibility Matrix, and just celebrated 6 months together!',
+        createdAt: new Date(Date.now() - 86400000 * 5).toISOString()
+      }
+    ];
+    changed = true;
+  }
+  if (!db.featureFlags || typeof db.featureFlags !== 'object') {
+    db.featureFlags = { ...DEFAULT_FEATURE_FLAGS };
+    changed = true;
+  } else {
+    for (const [k, v] of Object.entries(DEFAULT_FEATURE_FLAGS)) {
+      if (typeof db.featureFlags[k] !== 'boolean') {
+        db.featureFlags[k] = v;
+        changed = true;
+      }
+    }
   }
 
   // Prune 7-day video date recordings older than their expiresAt timestamp

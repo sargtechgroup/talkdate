@@ -533,7 +533,7 @@ export default function App() {
               showToast={showToast}
             />
           )}
-          {tab === 'support' && <SupportView user={user} showToast={showToast} />}
+          {tab === 'support' && <SupportView user={user} config={config} showToast={showToast} />}
           {tab === 'legal' && (
             <LegalView
               initialTab="download"
@@ -542,7 +542,12 @@ export default function App() {
               showToast={showToast}
             />
           )}
-          {tab === 'admin' && user.isAdmin && <AdminView showToast={showToast} />}
+          {tab === 'admin' && user.isAdmin && (
+            <AdminView
+              onFlagsUpdated={(flags) => setConfig((prev) => ({ ...(prev || {}), featureFlags: flags }))}
+              showToast={showToast}
+            />
+          )}
 
           <footer
             style={{

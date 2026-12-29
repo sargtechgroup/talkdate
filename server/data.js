@@ -8,6 +8,49 @@ export const EXTRA_PHOTO_SLOT_PRICES = [
   { slot: 10, tokens: 200, label: 'Photo Slot #10' }
 ];
 
+export const VIRTUAL_GIFTS = [
+  { id: 'gift-rose', symbol: '🌹', name: 'Velvet Rose', tokens: 10 },
+  { id: 'gift-coffee', symbol: '☕', name: 'Virtual Coffee', tokens: 15 },
+  { id: 'gift-champagne', symbol: '🥂', name: 'Champagne Toast', tokens: 30 },
+  { id: 'gift-superspark', symbol: '💎⚡', name: 'Super-Spark VIP', tokens: 50 }
+];
+
+export const CITY_DATE_SPOTS = {
+  Toronto: ['Distillery District Walk & Espresso', 'AGO Art Gallery + Queen West Patio', 'Harbourfront Sunset Stroll'],
+  Vancouver: ['Seawall Coffee Walk in Kitsilano', 'Granville Island Market Tasting', 'Deep Cove Sunset Paddle'],
+  Montreal: ['Mile End Bagels & Jazz Bar', 'Old Port Wine & Bistro Night', 'Mount Royal Lookout Walk'],
+  Calgary: ['Kensington Coffee Roasters & Bow River Walk', 'Stephen Ave Craft Cocktails', 'Canmore Day Trip Coffee'],
+  Ottawa: ['ByWard Market Bakery & Canal Walk', 'National Gallery + Wine Bar', 'Gatineau Park Trail & Tea'],
+  Default: ['Local Independent Coffee Shop', 'Art Gallery & Dinner Date', 'Scenic Park Walk & Gelato']
+};
+
+export const FEATURE_FLAG_CATALOG = [
+  { key: 'blindVideoReveal', name: '1. Blind Audio-First Speed Dates', category: 'Video', description: 'Start video dates blurred with clear voice until both tap Reveal.' },
+  { key: 'groupIcebreakerLounges', name: '2. Group Video Icebreaker Lounges', category: 'Video', description: '4–6 person themed lounge mode with private 1-on-1 request.' },
+  { key: 'inCallMiniGames', name: '3. In-Call Mini-Games', category: 'Video', description: 'Play Would You Rather, 2 Truths & a Lie, and Rapid-Fire during video dates.' },
+  { key: 'aiChemistryRecap', name: '4. AI Chemistry Recap Card', category: 'Video', description: 'Post-date highlight card with shared hobbies & first-date suggestion.' },
+  { key: 'scheduledVideoCalendar', name: '5. Scheduled 1-on-1 Video Calendar', category: 'Video', description: 'Book a confirmed video date time in Chat with .ics calendar export.' },
+  { key: 'safeDateCheckIn', name: '6. Safe-Date Emergency Check-In', category: 'Safety', description: 'Log offline date venue & friend contact with 1-tap I’m Safe alert.' },
+  { key: 'antiGhostingClose', name: '7. Anti-Ghosting Graceful Close', category: 'Safety', description: '1-tap polite close message in Chat so matches never get ghosted.' },
+  { key: 'activeResponseBadges', name: '8. Active & Fast-Responder Badges', category: 'Safety', description: 'Highlight active, responsive members on Discover cards.' },
+  { key: 'goldIdVerification', name: '9. Gold ID + Selfie Verification', category: 'Safety', description: 'Admin-approved Gold Verified badge for maximum trust.' },
+  { key: 'readBeforeLike', name: '10. Read-Before-You-Like (5s Gate)', category: 'Safety', description: 'Prevents mindless swiping by requiring 5s view or story read before liking.' },
+  { key: 'aiWhyYouClick', name: '11. AI "Why You’d Click" Summary', category: 'Matching', description: 'Personalized 2-sentence insight on every Discover card.' },
+  { key: 'videoProfilePrompts', name: '12. 30-Second Video Profile Prompts', category: 'Matching', description: 'Record a short candid video intro playable on Discover.' },
+  { key: 'matrixImportanceWeights', name: '13. Matrix Must-Have Weights', category: 'Matching', description: 'Weight how important Hobbies, Matrix, Lifestyle & Location are.' },
+  { key: 'wingmanEndorsements', name: '14. Wingman Friend Endorsements', category: 'Matching', description: 'Verified 1-sentence friend testimonial quote on profiles.' },
+  { key: 'cityDatePlanner', name: '15. Curated City First-Date Planner', category: 'Matching', description: '1-tap local date spot proposals inside Chat.' },
+  { key: 'virtualTokenGifts', name: '16. Virtual Token Gifts', category: 'Growth', description: 'Send Rose (10🪙), Coffee (15🪙), Champagne (30🪙), Super-Spark (50🪙) in Chat.' },
+  { key: 'vipPrivateHostRooms', name: '17. VIP Private Host Rooms', category: 'Growth', description: 'Host invite-only themed Video Dating rooms with an access code.' },
+  { key: 'aiBioCoach', name: '18. AI 500-Word Bio Coach', category: 'Growth', description: 'Guided 3-prompt builder on signup to craft a 500+ word story.' },
+  { key: 'weeklySoulmatePicks', name: '19. Weekly Top 3 Soulmate Picks', category: 'Growth', description: 'Curated Top 3 highest-scoring Matrix matches banner in Discover.' },
+  { key: 'couplesSuccessWall', name: '20. Couples Success Wall & Pause Mode', category: 'Growth', description: 'Pause profile when you meet someone & share on the Success Wall.' }
+];
+
+export const DEFAULT_FEATURE_FLAGS = Object.fromEntries(
+  FEATURE_FLAG_CATALOG.map((f) => [f.key, true])
+);
+
 export const MEMBERSHIP_PLANS = [
   {
     id: 'plan-1m',
