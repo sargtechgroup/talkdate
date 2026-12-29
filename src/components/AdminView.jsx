@@ -569,8 +569,8 @@ export default function AdminView({ initialSection = 'profits', wsRef, subscribe
               <Database size={12} />{' '}
               {storageMode === 'azure-cosmos-mongodb' ? 'Azure Cosmos DB (MongoDB)' : 'Local JSON Fallback'}
             </span>
-            <span className={`badge ${productionReadiness.stripeEnabled ? 'badge-emerald' : 'badge-gold'}`}>
-              Stripe: {productionReadiness.stripeEnabled ? 'Live (Apple/Google Pay Ready)' : 'Test Mode'}
+            <span className={`badge ${productionReadiness.helcimEnabled ? 'badge-emerald' : 'badge-gold'}`}>
+              Helcim CAD: {productionReadiness.helcimEnabled ? 'Live' : 'Set HELCIM_API_TOKEN in Azure'}
             </span>
             <span className={`badge ${productionReadiness.turnConfigured ? 'badge-emerald' : 'badge-gold'}`}>
               TURN Video: {productionReadiness.turnConfigured ? 'Production' : 'OpenRelay'}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CreditCard, CheckCircle2, Crown, Sparkles, Receipt, Coins, Printer, X, Zap, Gift, Copy } from 'lucide-react';
 import { apiRequest } from '../api.js';
 import { attemptNativeStorePurchase, isNativeStoreBilling } from '../iap.js';
+import { openHelcimCheckout } from '../helcim.js';
 
 export default function StoreBillingView({ user, config, onUserUpdate, showToast }) {
   const [busyId, setBusyId] = useState(null);
@@ -124,6 +125,16 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
         showToast(`Added +${bundle.tokens} Tokens via App Store / Google Play!`);
         return;
       }
+      const hc = await openHelcimCheckout({ kind: 'tokens', itemId: bundle.id });
+      if (hc.handled) {
+        if (hc.cancelled) {
+          showToast('Checkout cancelled.');
+          return;
+        }
+        onUserUpdate(hc.user);
+        showToast(`Payment approved via Helcim (CAD)! +${bundle.tokens} Tokens added.`);
+        return;
+      }
       const checkout = await apiRequest('/api/billing/create-checkout-session', {
         method: 'POST',
         body: JSON.stringify({ kind: 'tokens', itemId: bundle.id })
@@ -153,6 +164,16 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
         if (iap.native) {
           onUserUpdate(iap.user);
           showToast(`${plan.name} activated via App Store / Google Play!`);
+          return;
+        }
+        const hc = await openHelcimCheckout({ kind: 'membership', itemId: plan.id });
+        if (hc.handled) {
+          if (hc.cancelled) {
+            showToast('Checkout cancelled.');
+            return;
+          }
+          onUserUpdate(hc.user);
+          showToast(`Payment approved via Helcim (CAD)! ${plan.name} is now active.`);
           return;
         }
         const checkout = await apiRequest('/api/billing/create-checkout-session', {
@@ -202,6 +223,16 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
         if (iap.native) {
           onUserUpdate(iap.user);
           showToast(`Unlocked "${pack.name}" via App Store / Google Play!`);
+          return;
+        }
+        const hc = await openHelcimCheckout({ kind: 'emoji', itemId: pack.id });
+        if (hc.handled) {
+          if (hc.cancelled) {
+            showToast('Checkout cancelled.');
+            return;
+          }
+          onUserUpdate(hc.user);
+          showToast(`Payment approved via Helcim (CAD)! Unlocked "${pack.name}".`);
           return;
         }
         const checkout = await apiRequest('/api/billing/create-checkout-session', {

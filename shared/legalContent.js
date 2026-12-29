@@ -204,7 +204,7 @@ export const LEGAL_DOCS = {
         heading: '6. Data Sharing, Cloud Infrastructure & Zero Sale of Personal Data',
         paragraphs: [
           `${COMPANY_NAME} DOES NOT SELL, RENT, OR TRADE YOUR PERSONAL INFORMATION, PHOTOS, OR PRIVATE MESSAGES TO ADVERTISERS, DATA BROKERS, OR MARKETING NETWORKS.`,
-          'We share personal information only with trusted infrastructure sub-processors required to deliver the Service—including Microsoft Azure App Service and Azure Cosmos DB (cloud hosting and database), payment processors (such as Stripe, Apple App Store, or Google Play Billing), push notification gateways, and optional AI vision safety APIs—all bound by strict confidentiality and data security obligations. We may also disclose information where required by a valid Canadian subpoena, warrant, court order, or to prevent imminent physical harm.'
+          'We share personal information only with trusted infrastructure sub-processors required to deliver the Service—including Microsoft Azure App Service and Azure Cosmos DB (cloud hosting and database), payment processors (such as Helcim, Apple App Store, or Google Play Billing), push notification gateways, and optional AI vision safety APIs—all bound by strict confidentiality and data security obligations. We may also disclose information where required by a valid Canadian subpoena, warrant, court order, or to prevent imminent physical harm.'
         ]
       },
       {

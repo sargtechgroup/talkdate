@@ -26,6 +26,7 @@ import {
   Copy
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
+import { openHelcimCheckout } from '../helcim.js';
 
 const EVENT_THEMES = {
   dogs: {
@@ -323,11 +324,23 @@ export default function VideoDatingView({
 
   async function handleBuyInPersonTicket(mixer, payWith = 'cad') {
     try {
+      if (payWith === 'cad') {
+        const hc = await openHelcimCheckout({ kind: 'mixer', itemId: mixer.id });
+        if (hc.handled) {
+          if (hc.cancelled) {
+            showToast('Checkout cancelled.');
+            return;
+          }
+          showToast(`Confirmed via Helcim (CAD)! Your 19+ Check-In Pass is ${hc.passCode}`);
+          loadInPersonMixers();
+          return;
+        }
+      }
       const res = await apiRequest(`/api/in-person-mixers/${mixer.id}/buy-ticket`, {
         method: 'POST',
         body: JSON.stringify({ payWith })
       });
-      showToast(`🥂 Confirmed! Your 19+ Check-In Pass is ${res.passCode}`);
+      showToast(`Confirmed! Your 19+ Check-In Pass is ${res.passCode}`);
       loadInPersonMixers();
     } catch (err) {
       showToast(err.message);

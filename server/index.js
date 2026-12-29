@@ -44,6 +44,12 @@ import { ensureVapidConfigured, sendPushToUser } from './push.js';
 import { sendTransactionalEmail } from './email.js';
 import { persistUploadedFile, isAzureBlobEnabled } from './storage.js';
 import { getIceServers } from './turn.js';
+import {
+  isHelcimEnabled,
+  initializeHelcimCheckout,
+  verifyHelcimHash,
+  verifyHelcimTransactionApi
+} from './helcim.js';
 import { LEGAL_DOCS, COMPANY_NAME } from '../shared/legalContent.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -59,6 +65,7 @@ const JWT_SECRET = process.env.JWT_SECRET || 'datefinder-dev-secret-change-in-pr
 const PORT = process.env.PORT || 3001;
 const MIN_BIO_WORDS = 500;
 const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
+const pendingHelcimSessions = new Map(); // checkoutToken -> { secretToken, userId, kind, itemId, amountCad, createdAt }
 
 const app = express();
 
@@ -333,6 +340,8 @@ app.get('/api/config', (_req, res) => {
     membershipPlans: MEMBERSHIP_PLANS,
     tokenBundles: TOKEN_BUNDLES,
     minBioWords: MIN_BIO_WORDS,
+    helcimEnabled: isHelcimEnabled(),
+    paymentProvider: isHelcimEnabled() ? 'helcim' : stripe ? 'stripe' : 'demo',
     stripeEnabled: Boolean(stripe),
     emailEnabled: Boolean(process.env.RESEND_API_KEY),
     azureBlobEnabled: isAzureBlobEnabled(),
@@ -671,6 +680,157 @@ app.post('/api/auth/reset-password', authRateLimit, (req, res) => {
 });
 
 // ── Stripe Live CAD Checkout Session (With Automatic Demo Fallback) ────────
+// ── Helcim (HelcimPay.js) Canadian CAD Checkout & Verification ─────────────
+app.post('/api/billing/helcim/initialize', authMiddleware, async (req, res) => {
+  const { kind, itemId, language = 'en' } = req.body || {};
+  if (!isHelcimEnabled()) {
+    return res.json({ mode: 'demo' });
+  }
+
+  // Cleanup expired pending sessions (>30 min)
+  const cutoff = Date.now() - 30 * 60 * 1000;
+  for (const [k, v] of pendingHelcimSessions.entries()) {
+    if ((v.createdAt || 0) < cutoff) pendingHelcimSessions.delete(k);
+  }
+
+  const db = loadDb();
+  let amountCad = 0;
+  let description = '';
+
+  if (kind === 'membership') {
+    const plan = MEMBERSHIP_PLANS.find((p) => p.id === itemId);
+    if (!plan) return res.status(404).json({ error: 'Plan not found.' });
+    amountCad = Number(plan.priceCad);
+    description = `TalkDate ${plan.name}`;
+  } else if (kind === 'tokens') {
+    const bundle = TOKEN_BUNDLES.find((b) => b.id === itemId);
+    if (!bundle) return res.status(404).json({ error: 'Token bundle not found.' });
+    amountCad = Number(bundle.priceCad);
+    description = `TalkDate ${bundle.name} (${bundle.tokens} Tokens)`;
+  } else if (kind === 'emoji') {
+    const pack = PAID_EMOJI_PACKS.find((p) => p.id === itemId);
+    if (!pack) return res.status(404).json({ error: 'Emoji pack not found.' });
+    amountCad = Number(pack.priceCad);
+    description = `TalkDate Emoji Pack: ${pack.name}`;
+  } else if (kind === 'mixer') {
+    const mixer = (db.inPersonMixers || []).find((m) => m.id === itemId);
+    if (!mixer) return res.status(404).json({ error: 'In-person mixer not found.' });
+    if ((mixer.ticketsSold || 0) >= (mixer.capacity || 60)) {
+      return res.status(400).json({ error: 'This In-Person Mixer is sold out!' });
+    }
+    amountCad = Number(mixer.priceCad || 35);
+    description = `TalkDate Mixer Ticket: ${mixer.title}`;
+  } else {
+    return res.status(400).json({ error: 'Invalid checkout item.' });
+  }
+
+  try {
+    const { checkoutToken, secretToken } = await initializeHelcimCheckout({
+      amountCad,
+      comment: description,
+      language
+    });
+    pendingHelcimSessions.set(checkoutToken, {
+      secretToken,
+      userId: req.user.id,
+      kind,
+      itemId,
+      amountCad,
+      createdAt: Date.now()
+    });
+    // Never return secretToken to the browser!
+    res.json({ mode: 'helcim', checkoutToken, amountCad, description });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/billing/helcim/verify', authMiddleware, async (req, res) => {
+  const { checkoutToken, transactionData = {}, hash = '' } = req.body || {};
+  const pending = checkoutToken ? pendingHelcimSessions.get(checkoutToken) : null;
+  if (!pending) {
+    return res.status(404).json({ error: 'Helcim checkout session expired or not found.' });
+  }
+  if (pending.userId !== req.user.id) {
+    return res.status(403).json({ error: 'Unauthorized checkout verification.' });
+  }
+
+  const txObj = transactionData?.data || transactionData || {};
+  const txStatus = String(txObj.status || '').toUpperCase();
+  const txId = String(txObj.transactionId || txObj.id || '');
+
+  let approved = false;
+  if (hash && txStatus === 'APPROVED' && verifyHelcimHash(txObj, hash, pending.secretToken)) {
+    approved = true;
+  } else if (txId) {
+    const apiCheck = await verifyHelcimTransactionApi(txId);
+    if (apiCheck.verified && apiCheck.amount + 0.01 >= pending.amountCad) {
+      approved = true;
+    }
+  }
+
+  if (!approved) {
+    return res.status(400).json({ error: 'Could not verify Helcim payment approval.' });
+  }
+
+  pendingHelcimSessions.delete(checkoutToken);
+
+  if (pending.kind === 'mixer') {
+    const db = loadDb();
+    const me = db.users.find((u) => u.id === req.user.id);
+    const mixer = (db.inPersonMixers || []).find((m) => m.id === pending.itemId);
+    if (!mixer) return res.status(404).json({ error: 'In-person mixer not found.' });
+    mixer.attendees = mixer.attendees || [];
+    const existing = mixer.attendees.find((a) => a.userId === me.id);
+    if (existing) {
+      return res.json({ passCode: existing.passCode, user: sanitizeSelfUser(me), transactionId: txId });
+    }
+    const passCode = `TD-MIX-${uuidv4().slice(0, 6).toUpperCase()}`;
+    mixer.attendees.push({
+      userId: me.id,
+      screenName: me.screenName,
+      passCode,
+      helcimTransactionId: txId,
+      boughtAt: new Date().toISOString()
+    });
+    mixer.ticketsSold = (mixer.ticketsSold || 0) + 1;
+    me.billingHistory = me.billingHistory || [];
+    me.billingHistory.unshift({
+      id: `inv-${uuidv4().slice(0, 8)}`,
+      date: new Date().toISOString(),
+      category: 'mixer',
+      item: `In-Person Singles Mixer Ticket: ${mixer.title} (Pass ${passCode})`,
+      amountCad: Number(mixer.priceCad || pending.amountCad),
+      tokensUsed: 0,
+      paymentMethod: 'Helcim (CAD)',
+      helcimTransactionId: txId,
+      status: 'Paid (Helcim CAD)'
+    });
+    if (mixer.hostUserId && mixer.hostUserId !== me.id) {
+      const hostUser = db.users.find((u) => u.id === mixer.hostUserId);
+      if (hostUser?.isCityAmbassador) {
+        const share = Math.max(5, Math.round(Number(mixer.priceTokens || pending.amountCad * 10) * 0.15));
+        hostUser.tokenBalance = (hostUser.tokenBalance || 0) + share;
+        hostUser.ambassadorEarnings = (hostUser.ambassadorEarnings || 0) + share;
+      }
+    }
+    saveDb(db);
+    return res.json({ user: sanitizeSelfUser(me), passCode, transactionId: txId });
+  }
+
+  const fakeSession = {
+    id: `helcim-${txId || checkoutToken.slice(0, 8)}`,
+    metadata: { userId: req.user.id, kind: pending.kind, itemId: pending.itemId }
+  };
+  const updated = fulfillStripeCheckoutSession(fakeSession);
+  if (updated && updated.billingHistory?.[0]) {
+    updated.billingHistory[0].paymentMethod = 'Helcim (CAD)';
+    updated.billingHistory[0].helcimTransactionId = txId;
+    saveDb(loadDb());
+  }
+  res.json({ user: sanitizeSelfUser(updated || req.user), transactionId: txId });
+});
+
 app.post('/api/billing/create-checkout-session', authMiddleware, async (req, res) => {
   const { kind, itemId } = req.body || {}; // kind: 'membership' | 'tokens' | 'emoji'
   if (!stripe) {
@@ -2828,6 +2988,7 @@ app.get('/api/admin/overview', authMiddleware, adminMiddleware, (_req, res) => {
   res.json({
     storageMode: getStorageMode(),
     productionReadiness: {
+      helcimEnabled: isHelcimEnabled(),
       stripeEnabled: Boolean(stripe),
       emailEnabled: Boolean(process.env.RESEND_API_KEY),
       azureBlobEnabled: isAzureBlobEnabled(),
