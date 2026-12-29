@@ -44,6 +44,8 @@ jobs:
         working-directory: android
         run: |
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          sed -i "s/versionCode [0-9]\+/versionCode ${{ github.run_number }}/" app/build.gradle
+          sed -i "s/versionName \"[^\"]*\"/versionName \"1.0.${{ github.run_number }}\"/" app/build.gradle
           sed -i 's/\r$//' gradlew
           chmod +x gradlew
           ./gradlew assembleDebug bundleRelease --no-daemon

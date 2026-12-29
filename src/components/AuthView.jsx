@@ -914,7 +914,7 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
           </a>
         </div>
         <div>
-          &copy; {new Date().getFullYear()} <strong>Sarg Tech Group</strong>. All rights reserved. • TalkDate is strictly 19+ Adults Only.
+          &copy; {new Date().getFullYear()} <strong>Sarg Tech Group</strong>. All rights reserved. • TalkDate v{import.meta.env?.VITE_APP_VERSION || '1.0.0'} • Strictly 19+ Adults Only.
         </div>
       </footer>
 

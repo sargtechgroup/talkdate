@@ -65,18 +65,21 @@ export default function LegalView({ initialTab = 'tos', deferredPrompt, onInstal
           </div>
 
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <span className="badge badge-gold" style={{ width: 'fit-content' }}>ANDROID • DIRECT DOWNLOAD</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <span className="badge badge-gold">ANDROID • DIRECT DOWNLOAD</span>
+              <span className="badge badge-emerald">v{import.meta.env?.VITE_APP_VERSION || '1.0.0'}</span>
+            </div>
             <h3 style={{ fontSize: '1.35rem' }}>Download for Android</h3>
             <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-              Direct 1-click <code>TalkDate-Android.apk</code> download with native Camera, Microphone &amp; Push Notifications for live Video Dating Events.
+              Direct 1-click <code>TalkDate-Android.apk</code> (Build <strong>v{import.meta.env?.VITE_APP_VERSION || '1.0.0'}</strong>) with native Camera, Microphone &amp; Push Notifications.
             </p>
             <a
               href="/downloads/TalkDate-Android.apk"
-              download="TalkDate-Android.apk"
+              download={`TalkDate-Android-v${import.meta.env?.VITE_APP_VERSION || '1.0.0'}.apk`}
               className="btn btn-gold"
               style={{ marginTop: 'auto', textDecoration: 'none' }}
             >
-              <Download size={15} /> Download TalkDate APK (Android)
+              <Download size={15} /> Download APK (v{import.meta.env?.VITE_APP_VERSION || '1.0.0'})
             </a>
           </div>
 

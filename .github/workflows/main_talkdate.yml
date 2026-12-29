@@ -51,8 +51,11 @@ jobs:
             echo "WARNING: Could not query defaultHostName; using fallback"
           fi
 
-      - name: Install dependencies and build frontend
+      - name: Set build version & install dependencies and build frontend
+        env:
+          VITE_APP_VERSION: "1.0.${{ github.run_number }}"
         run: |
+          echo "Building TalkDate v1.0.${{ github.run_number }}"
           npm ci
           npm run build
 
@@ -63,6 +66,8 @@ jobs:
           mkdir -p dist/downloads
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           cd android
+          sed -i "s/versionCode [0-9]\+/versionCode ${{ github.run_number }}/" app/build.gradle
+          sed -i "s/versionName \"[^\"]*\"/versionName \"1.0.${{ github.run_number }}\"/" app/build.gradle
           sed -i 's/\r$//' gradlew
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
