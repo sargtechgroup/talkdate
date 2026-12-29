@@ -482,7 +482,9 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(245px, 1fr))', gap: 16 }}>
-          {plans.map((plan) => (
+          {plans.map((plan) => {
+            const isVip = plan.tier === 'platinum' || plan.tier === 'concierge';
+            return (
             <div
               key={plan.id}
               className="card"
@@ -490,22 +492,35 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 10,
-                background: plan.months === 6 ? 'linear-gradient(135deg, #fff1f2, #ffffff)' : '#ffffff',
-                borderColor: plan.months === 6 ? '#fda4af' : 'var(--border)'
+                background:
+                  plan.tier === 'concierge'
+                    ? 'linear-gradient(135deg, #1f1626, #3b1c4a)'
+                    : plan.tier === 'platinum'
+                    ? 'linear-gradient(135deg, #fffbeb, #ffffff)'
+                    : plan.months === 6
+                    ? 'linear-gradient(135deg, #fff1f2, #ffffff)'
+                    : '#ffffff',
+                color: plan.tier === 'concierge' ? '#ffffff' : undefined,
+                borderColor: isVip ? '#d97706' : plan.months === 6 ? '#fda4af' : 'var(--border)'
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span className={`badge ${plan.months >= 6 ? 'badge-rose' : 'badge-gold'}`}>{plan.badge}</span>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-soft)', fontWeight: 700 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span className={`badge ${plan.months >= 6 || isVip ? 'badge-rose' : 'badge-gold'}`}>{plan.badge}</span>
+                <span style={{ fontSize: '0.78rem', color: plan.tier === 'concierge' ? '#e2e8f0' : 'var(--text-soft)', fontWeight: 700 }}>
                   ${(plan.priceCad / plan.months).toFixed(2)}/mo
                 </span>
               </div>
               <h4 style={{ fontSize: '1.2rem' }}>{plan.name}</h4>
-              <div style={{ fontSize: '1.7rem', fontWeight: 800, color: '#be123c' }}>
+              {plan.savings && (
+                <div style={{ fontSize: '0.76rem', color: plan.tier === 'concierge' ? '#fde68a' : 'var(--text-muted)' }}>
+                  {plan.savings}
+                </div>
+              )}
+              <div style={{ fontSize: '1.7rem', fontWeight: 800, color: plan.tier === 'concierge' ? '#fbbf24' : '#be123c' }}>
                 ${plan.priceCad.toFixed(2)} <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>CAD</span>
               </div>
-              <div style={{ fontSize: '0.82rem', color: '#b45309', fontWeight: 700 }}>
-                or 🪙 {plan.priceTokens} Tokens
+              <div style={{ fontSize: '0.82rem', color: plan.tier === 'concierge' ? '#fde68a' : '#b45309', fontWeight: 700 }}>
+                or {plan.priceTokens} Tokens
               </div>
               <div style={{ display: 'flex', gap: 8, marginTop: 'auto', paddingTop: 6 }}>
                 <button
@@ -514,7 +529,7 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
                   disabled={busyId === `${plan.id}-tokens`}
                   onClick={() => handleSubscribe(plan, 'tokens')}
                 >
-                  {plan.priceTokens} 🪙
+                  {plan.priceTokens} Tokens
                 </button>
                 <button
                   className="btn btn-primary btn-sm"
@@ -526,7 +541,8 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
                 </button>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 

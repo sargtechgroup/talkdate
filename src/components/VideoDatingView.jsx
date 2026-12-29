@@ -380,9 +380,31 @@ export default function VideoDatingView({
   async function handleBuyTicket(evt) {
     try {
       await apiRequest(`/api/video-events/${evt.id}/buy-ticket`, { method: 'POST' });
-      showToast(`🎟️ VIP Ticket unlocked for "${evt.title}"!`);
+      showToast(`VIP Ticket unlocked for "${evt.title}"!`);
       loadEvents();
       enterEvent(evt);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleToggleRsvp(evt) {
+    try {
+      const res = await apiRequest(`/api/video-events/${evt.id}/rsvp`, { method: 'POST' });
+      setEvents((prev) => prev.map((e) => (e.id === evt.id ? { ...e, ...res.event } : e)));
+      showToast(res.rsvped ? `RSVPed for "${evt.title}"! Alerts set for 1h & 10m before start.` : 'RSVP cancelled.');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleExtendRound() {
+    if (!roomId) return;
+    try {
+      await apiRequest('/api/video-dates/extend-round', {
+        method: 'POST',
+        body: JSON.stringify({ roomId })
+      });
     } catch (err) {
       showToast(err.message);
     }
@@ -909,6 +931,12 @@ export default function VideoDatingView({
 
       if (msg.type === 'video_caption' && msg.text) {
         setLiveCaptionText(`${msg.from || 'Partner'}: ${msg.text}`);
+        return;
+      }
+
+      if (msg.type === 'video_round_extended') {
+        setTimeLeft((prev) => prev + Number(msg.addedSeconds || 300));
+        showToast(`+5 more minutes added by @${msg.byScreenName || 'your date'}!`);
         return;
       }
 
@@ -1562,6 +1590,14 @@ export default function VideoDatingView({
             {roomState === 'connected' && (
               <>
                 <button
+                  className={`btn ${timeLeft <= 60 ? 'btn-gold' : 'btn-secondary'} btn-sm`}
+                  onClick={handleExtendRound}
+                  style={timeLeft <= 60 ? { fontWeight: 800, border: '2px solid #b45309' } : undefined}
+                  title="Extend this live video date by 5 minutes for both of you"
+                >
+                  +5 Mins (15 Tokens)
+                </button>
+                <button
                   className={`btn ${mutualSpark ? 'btn-gold' : 'btn-primary'} btn-sm`}
                   onClick={sendSpark}
                   disabled={sparkSent && !mutualSpark}
@@ -2098,28 +2134,46 @@ export default function VideoDatingView({
               </div>
 
               <div style={{ fontSize: '0.82rem', color: 'var(--text-soft)', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <div>📍 Scope: <strong style={{ color: 'var(--text)' }}>{evt.locationScope}</strong> • Ages {evt.ageRange}</div>
-                <div>⏱️ Round Length: <strong style={{ color: 'var(--text)' }}>{Math.round(evt.roundSeconds / 60)} min face-to-face</strong></div>
-                <div>🎙️ Host: {evt.host}</div>
+                <div>Scope: <strong style={{ color: 'var(--text)' }}>{evt.locationScope}</strong> • Ages {evt.ageRange}</div>
+                <div>Round Length: <strong style={{ color: 'var(--text)' }}>{Math.round(evt.roundSeconds / 60)} min face-to-face</strong></div>
+                <div>Host: {evt.host}</div>
+                <div style={{ color: '#be123c', fontWeight: 700 }}>
+                  {evt.rsvpCount || evt.liveOnline || 1} Singles RSVPed
+                  {evt.rsvpRatio && (evt.rsvpRatio.women > 0 || evt.rsvpRatio.men > 0)
+                    ? ` (Balanced ratio: ${evt.rsvpRatio.women}W / ${evt.rsvpRatio.men}M)`
+                    : ''}
+                </div>
               </div>
 
-              <button
-                className={`btn ${isLive ? 'btn-primary' : 'btn-secondary'}`}
-                style={{ marginTop: 'auto' }}
-                disabled={!isLive}
-                onClick={() => {
-                  const needsTicket = flags.ticketedVipMixers && evt.ticketTokens > 0 && !(user.purchasedTicketEventIds || []).includes(evt.id);
-                  if (needsTicket) handleBuyTicket(evt);
-                  else enterEvent(evt);
-                }}
-              >
-                <Video size={16} />{' '}
-                {isLive
-                  ? (flags.ticketedVipMixers && evt.ticketTokens > 0 && !(user.purchasedTicketEventIds || []).includes(evt.id)
-                      ? `Buy VIP Ticket (${evt.ticketTokens} 🪙) & Join`
-                      : 'Join Face-to-Face Video Room')
-                  : isUpcoming ? countdown : 'Event Closed'}
-              </button>
+              <div style={{ display: 'flex', gap: 8, marginTop: 'auto' }}>
+                {isUpcoming && (
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${evt.rsvpedByMe ? 'btn-gold' : 'btn-secondary'}`}
+                    style={{ flex: 1 }}
+                    onClick={() => handleToggleRsvp(evt)}
+                  >
+                    {evt.rsvpedByMe ? '✓ RSVPed — Going!' : "I'm Going (RSVP)"}
+                  </button>
+                )}
+                <button
+                  className={`btn ${isLive ? 'btn-primary' : 'btn-secondary'}`}
+                  style={{ flex: 1 }}
+                  disabled={!isLive}
+                  onClick={() => {
+                    const needsTicket = flags.ticketedVipMixers && evt.ticketTokens > 0 && !(user.purchasedTicketEventIds || []).includes(evt.id);
+                    if (needsTicket) handleBuyTicket(evt);
+                    else enterEvent(evt);
+                  }}
+                >
+                  <Video size={16} />{' '}
+                  {isLive
+                    ? (flags.ticketedVipMixers && evt.ticketTokens > 0 && !(user.purchasedTicketEventIds || []).includes(evt.id)
+                        ? `Buy Ticket (${evt.ticketTokens} Tokens)`
+                        : 'Join Video Room')
+                    : isUpcoming ? countdown : 'Event Closed'}
+                </button>
+              </div>
             </div>
           );
         })}

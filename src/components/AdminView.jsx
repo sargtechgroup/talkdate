@@ -437,6 +437,20 @@ export default function AdminView({ initialSection = 'profits', wsRef, subscribe
     }
   }
 
+  async function handleCleanLaunchPreset() {
+    try {
+      const res = await apiRequest('/api/admin/feature-flags', {
+        method: 'POST',
+        body: JSON.stringify({ preset: 'clean_launch' })
+      });
+      setData((prev) => ({ ...prev, featureFlags: res.featureFlags }));
+      onFlagsUpdated?.(res.featureFlags);
+      showToast('Clean Launch Mode activated! 8 core Day-1 features LIVE for a clean luxury experience.');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
   async function handleBulkFlags(enabled) {
     const all = {};
     for (const f of data?.featureFlagCatalog || []) all[f.key] = enabled;
@@ -535,6 +549,7 @@ export default function AdminView({ initialSection = 'profits', wsRef, subscribe
     monthlyProfits = [],
     profitPerUser = [],
     profitPerEmojiPack = [],
+    productionReadiness = {},
     storageMode
   } = data;
 
@@ -554,6 +569,15 @@ export default function AdminView({ initialSection = 'profits', wsRef, subscribe
               <Database size={12} />{' '}
               {storageMode === 'azure-cosmos-mongodb' ? 'Azure Cosmos DB (MongoDB)' : 'Local JSON Fallback'}
             </span>
+            <span className={`badge ${productionReadiness.stripeEnabled ? 'badge-emerald' : 'badge-gold'}`}>
+              Stripe: {productionReadiness.stripeEnabled ? 'Live (Apple/Google Pay Ready)' : 'Test Mode'}
+            </span>
+            <span className={`badge ${productionReadiness.turnConfigured ? 'badge-emerald' : 'badge-gold'}`}>
+              TURN Video: {productionReadiness.turnConfigured ? 'Production' : 'OpenRelay'}
+            </span>
+            <a href="/sitemap.xml" target="_blank" rel="noreferrer" className="badge badge-purple" style={{ textDecoration: 'none' }}>
+              SEO Sitemap ({productionReadiness.seoPagesCount || 26} Pages)
+            </a>
           </div>
           <h2 style={{ fontSize: '1.9rem' }}>TalkDate Administration</h2>
         </div>
@@ -759,7 +783,10 @@ export default function AdminView({ initialSection = 'profits', wsRef, subscribe
                 Activate or deactivate any feature live across Web, Android &amp; iOS as it moves out of testing. Saved to Azure Cosmos DB.
               </p>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button className="btn btn-gold btn-sm" onClick={handleCleanLaunchPreset}>
+                Clean Launch Mode (Core 8)
+              </button>
               <button className="btn btn-primary btn-sm" onClick={() => handleBulkFlags(true)}>
                 Activate All {featureFlagCatalog.length}
               </button>

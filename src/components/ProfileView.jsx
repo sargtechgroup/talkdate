@@ -165,6 +165,19 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
     reader.readAsDataURL(file);
   }
 
+  async function handleToggleIncognito() {
+    try {
+      const res = await apiRequest('/api/profile/incognito', {
+        method: 'POST',
+        body: JSON.stringify({ enabled: !user.incognitoMode })
+      });
+      onUserUpdate(res.user);
+      showToast(res.user.incognitoMode ? 'Incognito Mode enabled — only people you Like can see your profile.' : 'Incognito Mode turned off.');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
   async function handleSaveWingman() {
     if (!wingmanName.trim() || !wingmanQuote.trim()) {
       showToast('Enter your friend name and short endorsement quote.');
@@ -557,6 +570,23 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
           </div>
         </div>
       )}
+
+      {/* Option 4: Incognito / Private Browsing Mode */}
+      <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#f8fafc', borderColor: '#cbd5e1' }}>
+        <div>
+          <strong>Incognito / Private Browsing Mode</strong>
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+            Hide your profile from everyone except people you explicitly Like. Free for Platinum VIP &amp; Executive Concierge, or 100 Tokens one-time unlock.
+          </div>
+        </div>
+        <button
+          type="button"
+          className={`btn btn-sm ${user.incognitoMode ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={handleToggleIncognito}
+        >
+          {user.incognitoMode ? 'Incognito ON' : user.incognitoUnlocked || ['platinum', 'concierge'].includes(user.subscription?.tier) ? 'Turn On Incognito' : 'Unlock (100 Tokens)'}
+        </button>
+      </div>
 
       {/* #20 Pause My Profile ("Met Someone!") Mode */}
       {flags.couplesSuccessWall && (

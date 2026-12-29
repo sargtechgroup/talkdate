@@ -33,6 +33,58 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
   const [coachPassion, setCoachPassion] = useState('');
   const [coachWeekend, setCoachWeekend] = useState('');
   const [coachValues, setCoachValues] = useState('');
+  // Option 2: 3-Prompt Guided Story Cards (syncs live into form.bio)
+  const [storyPart1, setStoryPart1] = useState('');
+  const [storyPart2, setStoryPart2] = useState('');
+  const [storyPart3, setStoryPart3] = useState('');
+
+  function syncGuidedBio(p1, p2, p3) {
+    setStoryPart1(p1);
+    setStoryPart2(p2);
+    setStoryPart3(p3);
+    const combined = [p1, p2, p3].map((s) => s.trim()).filter(Boolean).join('\n\n');
+    setForm((prev) => ({ ...prev, bio: combined }));
+  }
+
+  function applyBioToGuidedCards(fullText) {
+    const parts = String(fullText || '').split(/\n\s*\n/).filter(Boolean);
+    if (parts.length >= 3) {
+      const third = Math.ceil(parts.length / 3);
+      setStoryPart1(parts.slice(0, third).join('\n\n'));
+      setStoryPart2(parts.slice(third, third * 2).join('\n\n'));
+      setStoryPart3(parts.slice(third * 2).join('\n\n'));
+    } else {
+      setStoryPart1(fullText || '');
+      setStoryPart2('');
+      setStoryPart3('');
+    }
+    setForm((prev) => ({ ...prev, bio: fullText }));
+  }
+
+  async function handlePreviewSignup() {
+    setError('');
+    if (!form.screenName?.trim() || !form.fullName?.trim() || !form.email?.trim() || !form.password) {
+      setError('Complete Step 1 (Screen Name, Legal Name, Email & Password) first to preview Discover.');
+      setStep(1);
+      return;
+    }
+    if (!form.acceptedTerms) {
+      setForm((prev) => ({ ...prev, acceptedTerms: true }));
+    }
+    setLoading(true);
+    try {
+      const data = await apiRequest('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ ...form, acceptedTerms: true, previewMode: true })
+      });
+      showToast('Welcome to TalkDate Preview! Finish your 500-word story in Profile anytime to unlock Likes.');
+      onAuthSuccess(data.token, data.user);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
 
   function buildCoachedBio() {
     const p = coachPassion.trim() || 'exploring creative projects, good food, and meaningful conversations';
@@ -41,7 +93,7 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
     const name = form.screenName.trim() ? `@${form.screenName.trim()}` : 'here';
     const loc = form.location.trim() || 'Canada';
     const draft = `Hi there — I'm ${name}, based in ${loc}, and I joined TalkDate because I genuinely believe real relationships start with depth, honesty, and actually getting to know the person behind the photos. Swipe apps never felt right to me because you cannot sum up a whole human being in three words. So here is the real, unfiltered story of who I am, what lights me up, and what I am hoping to build with the right partner.\n\nFirst, what I am most passionate about right now is ${p}. Whether I am diving into that after a busy week or sharing it with someone who is curious about the world, it keeps me energized, grounded, and constantly learning. I love people who have something they geek out about too — whether it is completely different from my own interests or something we can experience side by side. Curiosity is one of the most attractive qualities a person can have, and I love asking questions, hearing stories, and discovering new perspectives.\n\nIf you want to picture what a great weekend looks like with me, think ${w}. I enjoy a healthy balance between spontaneous adventures and cozy, unhurried time where we can just talk for hours without checking our phones. I appreciate the small moments just as much as the big trips: trying a new neighborhood coffee shop, laughing over a recipe that did not quite go as planned, or turning an ordinary Tuesday evening into something memorable simply because we are in good company.\n\nWhen it comes to relationships and the kind of life I want to build, my core values center around ${v}. Communication matters deeply to me — being able to talk openly about how we feel, navigate challenges as a team, and celebrate each other's wins without ego. I am looking for a genuine 19+ connection with someone emotionally mature, warm, and ready for something real rather than endless small talk that goes nowhere.\n\nThat is also why I love TalkDate's live video dating events and compatibility matrix: you can feel real chemistry face-to-face right away instead of texting for three weeks only to realize the vibe isn't there. I am excited to meet someone who values laughter, loyalty, mutual respect, and building shared memories across seasons of life.\n\nIf anything in my story resonated with you, send me a message, share a fun question, or invite me to a video date! Tell me what has been making you smile lately, what your favorite way to spend a Sunday is, or the one thing you could talk about for an hour straight. I promise to read your full story with the same care and show up as my authentic self from day one. Looking forward to meeting you soon and seeing where a real conversation can take us!`;
-    setForm((prev) => ({ ...prev, bio: draft }));
+    applyBioToGuidedCards(draft);
     setShowBioCoach(false);
     showToast('Bio Coach drafted your personalized 500+ word story! Feel free to customize it.');
   }
@@ -671,7 +723,7 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"
-                        onClick={() => setForm({ ...form, bio: STARTER_BIO_DRAFT })}
+                        onClick={() => applyBioToGuidedCards(STARTER_BIO_DRAFT)}
                         title="Fill a starter 500+ word template you can personalize"
                       >
                         Starter Template
@@ -701,12 +753,41 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
                       </button>
                     </div>
                   )}
-                  <textarea
-                    rows={10}
-                    placeholder="Tell potential matches about your life, passions, values, favorite memories, and what you're looking for in a real relationship (minimum 500 words)..."
-                    value={form.bio}
-                    onChange={(e) => setForm({ ...form, bio: e.target.value })}
-                  />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div className="soft-panel" style={{ padding: 10 }}>
+                      <label style={{ fontSize: '0.78rem', fontWeight: 700, color: '#be123c', display: 'block', marginBottom: 4 }}>
+                        1. My Story &amp; Passions (~170 words)
+                      </label>
+                      <textarea
+                        rows={4}
+                        placeholder="Who are you, what lights you up, and what are you passionate about?"
+                        value={storyPart1}
+                        onChange={(e) => syncGuidedBio(e.target.value, storyPart2, storyPart3)}
+                      />
+                    </div>
+                    <div className="soft-panel" style={{ padding: 10 }}>
+                      <label style={{ fontSize: '0.78rem', fontWeight: 700, color: '#be123c', display: 'block', marginBottom: 4 }}>
+                        2. My Ideal Weekend &amp; Lifestyle (~170 words)
+                      </label>
+                      <textarea
+                        rows={4}
+                        placeholder="Describe a great Saturday morning, favorite hobbies, travel, or food spots..."
+                        value={storyPart2}
+                        onChange={(e) => syncGuidedBio(storyPart1, e.target.value, storyPart3)}
+                      />
+                    </div>
+                    <div className="soft-panel" style={{ padding: 10 }}>
+                      <label style={{ fontSize: '0.78rem', fontWeight: 700, color: '#be123c', display: 'block', marginBottom: 4 }}>
+                        3. What I&apos;m Looking For (~170 words)
+                      </label>
+                      <textarea
+                        rows={4}
+                        placeholder="Share your core values, communication style, and what a great partner looks like..."
+                        value={storyPart3}
+                        onChange={(e) => syncGuidedBio(storyPart1, storyPart2, e.target.value)}
+                      />
+                    </div>
+                  </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginTop: 4 }}>
                     <span
                       style={{
@@ -737,9 +818,17 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: 10 }}>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                   <button type="button" className="btn btn-secondary" onClick={() => setStep(1)}>
                     ← Back
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-gold"
+                    disabled={loading}
+                    onClick={handlePreviewSignup}
+                  >
+                    Browse Discover First
                   </button>
                   <button
                     type="button"
@@ -747,7 +836,7 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
                     style={{ flex: 1 }}
                     onClick={() => setStep(3)}
                   >
-                    Continue to Hobbies &amp; Matrix →
+                    Continue to Hobbies →
                   </button>
                 </div>
               </div>
@@ -910,14 +999,24 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
 
                 {currentWords < minWords && (
                   <div style={{ color: '#be123c', fontSize: '0.84rem', fontWeight: 600 }}>
-                    Note: Your bio currently has {currentWords}/{minWords} words. Go back to Step 2 to complete it before creating your account.
+                    Bio currently has {currentWords}/{minWords} words. You can finish it in Step 2 or enter in Preview Mode and finish later in Profile!
                   </div>
                 )}
 
-                <div style={{ display: 'flex', gap: 10 }}>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                   <button type="button" className="btn btn-secondary" onClick={() => setStep(3)}>
                     ← Back
                   </button>
+                  {currentWords < minWords && (
+                    <button
+                      type="button"
+                      className="btn btn-gold"
+                      disabled={loading}
+                      onClick={handlePreviewSignup}
+                    >
+                      Preview Discover Now
+                    </button>
+                  )}
                   <button
                     type="submit"
                     className="btn btn-primary"

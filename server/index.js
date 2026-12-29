@@ -20,6 +20,9 @@ import {
   CITY_DATE_SPOTS,
   FEATURE_FLAG_CATALOG,
   DEFAULT_FEATURE_FLAGS,
+  CLEAN_LAUNCH_FLAGS,
+  SEO_CITIES,
+  SEO_TOPICS,
   SYNC_VIDEO_PROMPTS,
   PROFILE_FRAMES,
   VIDEO_BACKGROUND_PACKS,
@@ -157,14 +160,22 @@ function fulfillStripeCheckoutSession(session) {
         user.subscription?.active && user.subscription?.renewDate && new Date(user.subscription.renewDate).getTime() > Date.now()
           ? new Date(user.subscription.renewDate).getTime()
           : Date.now();
+      const nextRenew = new Date(baseDate + 86400000 * 30 * plan.months).toISOString();
       user.subscription = {
         active: true,
         planId: plan.id,
+        tier: plan.tier || 'standard',
         months: plan.months,
         plan: `${plan.name} (Stripe CAD)`,
         priceCad: plan.priceCad,
-        renewDate: new Date(baseDate + 86400000 * 30 * plan.months).toISOString()
+        renewDate: nextRenew
       };
+      if (plan.tier === 'platinum' || plan.tier === 'concierge') {
+        user.tokenBalance = (user.tokenBalance || 0) + Number(plan.bonusTokens || 0);
+        user.viewersUnlockedUntil = nextRenew;
+        user.incognitoUnlocked = true;
+        user.priorityVideoQueue = true;
+      }
       user.billingHistory.unshift({
         id: `inv-${uuidv4().slice(0, 8)}`,
         stripeSessionId: session.id,
@@ -333,6 +344,13 @@ app.get('/api/config', (_req, res) => {
     cityDateSpots: CITY_DATE_SPOTS,
     featureFlags: db.featureFlags || DEFAULT_FEATURE_FLAGS,
     featureFlagCatalog: FEATURE_FLAG_CATALOG,
+    cleanLaunchFlags: CLEAN_LAUNCH_FLAGS,
+    turnConfigured: Boolean(
+      (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN) ||
+        (process.env.METERED_DOMAIN && process.env.METERED_API_KEY) ||
+        process.env.TURN_URL
+    ),
+    videoExtensionTokens: 15,
     syncVideoPrompts: SYNC_VIDEO_PROMPTS,
     profileFrames: PROFILE_FRAMES,
     videoBackgroundPacks: VIDEO_BACKGROUND_PACKS,
@@ -369,7 +387,8 @@ app.post('/api/auth/register', authRateLimit, (req, res) => {
     matrix = {},
     photos = [],
     subscribeNow = true,
-    referralCode = ''
+    referralCode = '',
+    previewMode = false
   } = req.body || {};
 
   if (!screenName?.trim() || !fullName?.trim() || !email?.trim() || !password) {
@@ -393,10 +412,15 @@ app.post('/api/auth/register', authRateLimit, (req, res) => {
   }
 
   const wordCount = countWords(bio);
-  if (wordCount < MIN_BIO_WORDS) {
+  const bioCompleted = wordCount >= MIN_BIO_WORDS;
+  if (!bioCompleted && !previewMode) {
     return res.status(400).json({
       error: `Your profile description must be at least ${MIN_BIO_WORDS} words (currently ${wordCount} words).`
     });
+  }
+  if (!bioCompleted && bio.trim().length > 0) {
+    const bioModPreview = moderateText(bio, 'Profile Bio');
+    if (!bioModPreview.allowed) return res.status(400).json({ error: bioModPreview.reason });
   }
 
   const db = loadDb();
@@ -452,6 +476,7 @@ app.post('/api/auth/register', authRateLimit, (req, res) => {
     },
     photos: Array.isArray(photos) && photos.length > 0 ? photos : [],
     blockedUserIds: [],
+    bioCompleted,
     selfieVerified: false,
     boostedUntil: null,
     referralCode: myRefCode,
@@ -1541,14 +1566,21 @@ app.post('/api/success-stories', authMiddleware, (req, res) => {
   res.status(201).json({ story });
 });
 
-// Admin: Toggle any of the 20 Feature Flags Live (Testing <-> Production)
+// Admin: Toggle any of the Feature Flags Live (supports preset: 'clean_launch')
 app.post('/api/admin/feature-flags', authMiddleware, adminMiddleware, (req, res) => {
-  const { flags = {} } = req.body || {};
+  const { flags = {}, preset = '' } = req.body || {};
   const db = loadDb();
-  db.featureFlags = { ...DEFAULT_FEATURE_FLAGS, ...(db.featureFlags || {}) };
-  for (const [k, v] of Object.entries(flags)) {
-    if (k in DEFAULT_FEATURE_FLAGS) {
-      db.featureFlags[k] = Boolean(v);
+  if (preset === 'clean_launch') {
+    const cleanSet = new Set(CLEAN_LAUNCH_FLAGS);
+    db.featureFlags = Object.fromEntries(
+      Object.keys(DEFAULT_FEATURE_FLAGS).map((k) => [k, cleanSet.has(k)])
+    );
+  } else {
+    db.featureFlags = { ...DEFAULT_FEATURE_FLAGS, ...(db.featureFlags || {}) };
+    for (const [k, v] of Object.entries(flags)) {
+      if (k in DEFAULT_FEATURE_FLAGS) {
+        db.featureFlags[k] = Boolean(v);
+      }
     }
   }
   saveDb(db);
@@ -1854,6 +1886,7 @@ app.put('/api/profile', authMiddleware, (req, res) => {
       });
     }
     user.bio = updates.bio.trim();
+    user.bioCompleted = true;
   }
 
   const allowed = [
@@ -1932,6 +1965,7 @@ app.get('/api/discover', authMiddleware, (req, res) => {
   const nowMs = Date.now();
   const results = db.users
     .filter((u) => u.id !== viewer.id && !u.isAdmin && !u.suspended && !u.paused && !isBlockedBetween(viewer, u))
+    .filter((u) => !u.incognitoMode || likedMe.has(u.id))
     .filter((u) => {
       if (minAge && u.age < Number(minAge)) return false;
       if (maxAge && u.age > Number(maxAge)) return false;
@@ -1978,6 +2012,10 @@ app.get('/api/discover', authMiddleware, (req, res) => {
 app.post('/api/likes', authMiddleware, (req, res) => {
   const { targetUserId } = req.body || {};
   const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  if (me && me.bioCompleted === false && countWords(me.bio || '') < MIN_BIO_WORDS) {
+    return res.status(400).json({ error: 'Finish your 500-word story in Profile before liking matches!' });
+  }
   const target = db.users.find((u) => u.id === targetUserId);
   if (!target) return res.status(404).json({ error: 'Target user not found' });
 
@@ -2191,11 +2229,18 @@ app.post('/api/billing/subscribe', authMiddleware, (req, res) => {
   user.subscription = {
     active: true,
     planId: plan.id,
+    tier: plan.tier || 'standard',
     months: plan.months,
     plan: `${plan.name} (${payWith === 'tokens' ? 'Tokens' : 'CAD'})`,
     priceCad: plan.priceCad,
     renewDate: nextRenew
   };
+  if (plan.tier === 'platinum' || plan.tier === 'concierge') {
+    user.tokenBalance = (user.tokenBalance || 0) + Number(plan.bonusTokens || 0);
+    user.viewersUnlockedUntil = nextRenew;
+    user.incognitoUnlocked = true;
+    user.priorityVideoQueue = true;
+  }
   user.billingHistory = user.billingHistory || [];
   user.billingHistory.unshift({
     id: `inv-${uuidv4().slice(0, 8)}`,
@@ -2222,6 +2267,116 @@ app.post('/api/billing/cancel', authMiddleware, (req, res) => {
   };
   saveDb(db);
   res.json({ user: sanitizeSelfUser(user) });
+});
+
+// ── Option 4: Incognito / Private Browsing Mode (Platinum/Concierge or 100 Tokens) ─
+app.post('/api/profile/incognito', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  const wantOn = Boolean(req.body?.enabled);
+  const isVip = ['platinum', 'concierge'].includes(user.subscription?.tier);
+  if (wantOn && !isVip && !user.incognitoUnlocked) {
+    const cost = 100;
+    if ((user.tokenBalance || 0) < cost) {
+      return res.status(402).json({
+        error: 'Unlock Incognito Mode with 100 Tokens or upgrade to Platinum VIP ($39.99 CAD/mo).'
+      });
+    }
+    user.tokenBalance -= cost;
+    user.incognitoUnlocked = true;
+    user.billingHistory = user.billingHistory || [];
+    user.billingHistory.unshift({
+      id: `inv-inc-${uuidv4().slice(0, 6)}`,
+      date: new Date().toISOString(),
+      category: 'addon',
+      item: 'Incognito Private Browsing Unlock (100 Tokens)',
+      amountCad: 0,
+      tokensUsed: cost,
+      paymentMethod: 'TalkDate Tokens',
+      status: 'Paid'
+    });
+  }
+  user.incognitoMode = wantOn;
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(user) });
+});
+
+// ── Option 4: In-Call "+5 More Minutes (15 Tokens)" Video Extension ────────
+app.post('/api/video-dates/extend-round', authMiddleware, (req, res) => {
+  const { roomId } = req.body || {};
+  const EXTEND_COST = 15;
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  if ((me.tokenBalance || 0) < EXTEND_COST) {
+    return res.status(402).json({
+      error: `You need ${EXTEND_COST} Tokens to add +5 More Minutes (you have ${me.tokenBalance || 0}).`
+    });
+  }
+  me.tokenBalance -= EXTEND_COST;
+  me.billingHistory = me.billingHistory || [];
+  me.billingHistory.unshift({
+    id: `inv-ext-${uuidv4().slice(0, 6)}`,
+    date: new Date().toISOString(),
+    category: 'video_extension',
+    item: 'Video Date +5 Min Extension (15 Tokens)',
+    amountCad: 0,
+    tokensUsed: EXTEND_COST,
+    paymentMethod: 'TalkDate Tokens',
+    status: 'Paid'
+  });
+  saveDb(db);
+
+  const room = roomId ? activeRooms.get(roomId) : null;
+  if (room) {
+    for (const peer of room.peers) {
+      sendJson(peer, {
+        type: 'video_round_extended',
+        roomId,
+        addedSeconds: 300,
+        byScreenName: me.screenName
+      });
+    }
+  }
+  res.json({ user: sanitizeSelfUser(me), addedSeconds: 300 });
+});
+
+// ── Option 3: Video Event RSVP & Balanced Ratio Calculation ────────────────
+function computeRsvpMeta(evt, db, viewerId = null) {
+  const ids = Array.isArray(evt.rsvpUserIds) ? evt.rsvpUserIds : [];
+  let women = 0;
+  let men = 0;
+  let other = 0;
+  for (const id of ids) {
+    const u = (db.users || []).find((x) => x.id === id);
+    if (!u) continue;
+    const g = String(u.gender || '').toLowerCase();
+    if (g.includes('woman') || g.includes('female')) women += 1;
+    else if (g.includes('man') || g.includes('male')) men += 1;
+    else other += 1;
+  }
+  return {
+    rsvpCount: ids.length + (evt.attendeeSeed || 0),
+    rsvpedByMe: viewerId ? ids.includes(viewerId) : false,
+    rsvpRatio: { women, men, other }
+  };
+}
+
+app.post('/api/video-events/:eventId/rsvp', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const evt = (db.videoEvents || []).find((e) => e.id === req.params.eventId);
+  if (!evt) return res.status(404).json({ error: 'Event not found.' });
+  evt.rsvpUserIds = Array.isArray(evt.rsvpUserIds) ? evt.rsvpUserIds : [];
+  const idx = evt.rsvpUserIds.indexOf(req.user.id);
+  let rsvped = false;
+  if (idx === -1) {
+    evt.rsvpUserIds.push(req.user.id);
+    rsvped = true;
+  } else {
+    evt.rsvpUserIds.splice(idx, 1);
+  }
+  saveDb(db);
+  const meta = computeRsvpMeta(evt, db, req.user.id);
+  res.json({ event: { ...evt, status: getEventStatus(evt), ...meta }, rsvped, ...meta });
 });
 
 app.post('/api/billing/emoji-pack', authMiddleware, (req, res) => {
@@ -2478,7 +2633,8 @@ app.get('/api/video-events', authMiddleware, (req, res) => {
       status,
       aiMonitored: evt.aiMonitored !== false,
       liveOnline: status === 'CLOSED' ? 0 : evt.attendeeSeed + liveUsers,
-      realConnected: status === 'CLOSED' ? 0 : liveUsers
+      realConnected: status === 'CLOSED' ? 0 : liveUsers,
+      ...computeRsvpMeta(evt, db, req.user?.id)
     });
   }
   if (mutated) saveDb(db);
@@ -2671,6 +2827,17 @@ app.get('/api/admin/overview', authMiddleware, adminMiddleware, (_req, res) => {
 
   res.json({
     storageMode: getStorageMode(),
+    productionReadiness: {
+      stripeEnabled: Boolean(stripe),
+      emailEnabled: Boolean(process.env.RESEND_API_KEY),
+      azureBlobEnabled: isAzureBlobEnabled(),
+      turnConfigured: Boolean(
+        (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN) ||
+          (process.env.METERED_DOMAIN && process.env.METERED_API_KEY) ||
+          process.env.TURN_URL
+      ),
+      seoPagesCount: SEO_CITIES.length + SEO_TOPICS.length
+    },
     stats: {
       totalMembers: members.length,
       activeSubscribers,
@@ -2764,48 +2931,99 @@ app.get('/robots.txt', (req, res) => {
 
 app.get('/sitemap.xml', (req, res) => {
   const origin = `${req.protocol}://${req.get('host')}`;
-  const cities = ['toronto', 'vancouver', 'montreal', 'calgary', 'ottawa', 'edmonton', 'halifax', 'winnipeg'];
   const urls = [
     `${origin}/`,
     `${origin}/terms`,
     `${origin}/privacy`,
-    ...cities.map((c) => `${origin}/cities/${c}`)
+    `${origin}/payment-terms`,
+    `${origin}/community-guidelines`,
+    ...SEO_CITIES.map((c) => `${origin}/cities/${c.slug}`),
+    ...SEO_TOPICS.map((t) => `${origin}/dating/${t.slug}`)
   ];
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
-    .map((u) => `  <url><loc>${u}</loc></url>`)
+    .map((u) => `  <url><loc>${u}</loc><changefreq>weekly</changefreq></url>`)
     .join('\n')}\n</urlset>`;
   res.type('application/xml').send(xml);
 });
 
 app.get('/cities/:city', (req, res) => {
-  const rawCity = String(req.params.city || 'Canada').replace(/[^a-zA-Z\s-]/g, '').trim();
+  const slug = String(req.params.city || '').toLowerCase().trim();
+  const cityObj = SEO_CITIES.find((c) => c.slug === slug);
+  const rawCity = cityObj ? cityObj.name : String(req.params.city || 'Canada').replace(/[^a-zA-Z\s-]/g, '').trim();
   const cityLabel = rawCity.charAt(0).toUpperCase() + rawCity.slice(1);
+  const provinceLabel = cityObj ? `${cityLabel}, ${cityObj.province}` : cityLabel;
   const db = loadDb();
   const liveEvents = (db.videoEvents || [])
     .filter((e) => !e.archived && getEventStatus(e) !== 'CLOSED')
     .slice(0, 4);
   const origin = `${req.protocol}://${req.get('host')}`;
+  const nearbyCities = SEO_CITIES.filter((c) => c.slug !== slug).slice(0, 8);
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'SoftwareApplication',
+        name: `TalkDate ${cityLabel}`,
+        applicationCategory: 'LifestyleApplication',
+        operatingSystem: 'Web, iOS, Android',
+        offers: { '@type': 'Offer', price: '15.00', priceCurrency: 'CAD' },
+        description: `19+ video-first dating app in ${provinceLabel} with 500-word stories, @ScreenName privacy, and live themed Video Speed-Dating.`
+      },
+      {
+        '@type': 'FAQPage',
+        mainEntity: [
+          {
+            '@type': 'Question',
+            name: `How does TalkDate work in ${cityLabel}?`,
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: `Join free in ${provinceLabel}, explore Compatibility Matrix matches, and attend live 5-minute video speed-dating events. Your first video speed-date is free and code TALKDATE50 grants +50 Free Tokens.`
+            }
+          },
+          {
+            '@type': 'Question',
+            name: 'Is my real full name hidden on TalkDate?',
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: 'Yes. Only your @ScreenName is visible to other members. Your legal full name is kept strictly private for billing and safety administration.'
+            }
+          }
+        ]
+      },
+      ...liveEvents.map((e) => ({
+        '@type': 'Event',
+        name: `${e.title} (${cityLabel})`,
+        startDate: e.startsAt,
+        endDate: e.endsAt,
+        eventAttendanceMode: 'https://schema.org/OnlineEventAttendanceMode',
+        location: { '@type': 'VirtualLocation', url: `${origin}/?promo=TALKDATE50` }
+      }))
+    ]
+  };
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>TalkDate ${cityLabel} — 19+ Live Video Speed-Dating &amp; Real Singles</title>
-<meta name="description" content="Meet verified 19+ singles in ${cityLabel} on TalkDate. 500-word stories, privacy-first @ScreenNames, and live themed Video Speed-Dating events. Use code TALKDATE50 for +50 Free Tokens." />
-<meta property="og:title" content="TalkDate ${cityLabel} — Live 19+ Video Speed-Dating" />
+<title>TalkDate ${provinceLabel} — 19+ Live Video Speed-Dating &amp; Real Singles</title>
+<meta name="description" content="Meet verified 19+ singles in ${provinceLabel} on TalkDate. 500-word stories, privacy-first @ScreenNames, and live themed Video Speed-Dating events. Use code TALKDATE50 for +50 Free Tokens." />
+<link rel="canonical" href="${origin}/cities/${slug || 'toronto'}" />
+<meta property="og:title" content="TalkDate ${provinceLabel} — Live 19+ Video Speed-Dating" />
 <meta property="og:description" content="Tired of 3-word swipe bios? Join ${cityLabel} singles for live 5-minute video speed-dating and claim +50 Free Tokens." />
+<script type="application/ld+json">${JSON.stringify(jsonLd)}</script>
 <style>
   body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: #fdf8f6; color: #1f1626; }
-  .wrap { max-width: 820px; margin: 0 auto; padding: 36px 20px; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 36px 20px; }
   .card { background: #fff; border: 1px solid #f1dfe4; border-radius: 20px; padding: 26px; margin-bottom: 18px; box-shadow: 0 10px 30px rgba(31,22,38,0.06); }
   .btn { display: inline-block; background: linear-gradient(135deg, #f43f5e, #be123c); color: #fff; text-decoration: none; font-weight: 700; padding: 14px 24px; border-radius: 14px; }
   .badge { display: inline-block; background: #fff1f2; color: #be123c; font-weight: 700; font-size: 12px; padding: 5px 12px; border-radius: 999px; margin-bottom: 10px; }
+  .links a { display: inline-block; margin: 4px 8px 4px 0; padding: 6px 12px; border-radius: 999px; background: #fdf2f4; color: #be123c; text-decoration: none; font-size: 13px; font-weight: 600; }
 </style>
 </head>
 <body>
   <div class="wrap">
     <div class="card">
-      <div class="badge">STRICTLY 19+ • ${cityLabel.toUpperCase()} SINGLES</div>
+      <div class="badge">STRICTLY 19+ • ${provinceLabel.toUpperCase()} SINGLES</div>
       <h1 style="margin:0 0 10px;font-size:34px;">Meet Real ${cityLabel} Singles Face-to-Face on TalkDate</h1>
       <p style="color:#5c4d63;line-height:1.6;">Zero 3-word fake bios. Every member writes a real 500-word story, stays private behind an <strong>@ScreenName</strong>, and gets <strong>1 Free Preview Video Speed-Date</strong> before subscribing.</p>
       <p style="margin:20px 0;"><a class="btn" href="${origin}/?promo=TALKDATE50">Join ${cityLabel} Free &amp; Claim +50 Tokens (TALKDATE50)</a></p>
@@ -2818,6 +3036,69 @@ app.get('/cities/:city', (req, res) => {
             `<div style="padding:12px 0;border-bottom:1px solid #f3e8ec;"><strong>${e.title}</strong> — <span style="color:#5c4d63;">${e.subtitle}</span></div>`
         )
         .join('') || '<p>New themed video mixers launch every week!</p>'}
+    </div>
+    <div class="card links">
+      <h3 style="margin-top:0;">Explore Popular Dating Guides &amp; Nearby Canadian Cities</h3>
+      ${SEO_TOPICS.map((t) => `<a href="${origin}/dating/${t.slug}">${t.shortTitle}</a>`).join('')}
+      <div style="margin-top:10px;">
+        ${nearbyCities.map((c) => `<a href="${origin}/cities/${c.slug}">${c.name}, ${c.province}</a>`).join('')}
+      </div>
+    </div>
+    <p style="text-align:center;font-size:12px;color:#8a7a91;">&copy; ${new Date().getFullYear()} Sarg Tech Group • TalkDate 19+ Adults Only • <a href="${origin}/terms">Terms</a> • <a href="${origin}/privacy">Privacy</a></p>
+  </div>
+</body>
+</html>`;
+  res.send(html);
+});
+
+app.get('/dating/:topic', (req, res) => {
+  const slug = String(req.params.topic || '').toLowerCase().trim();
+  const topic = SEO_TOPICS.find((t) => t.slug === slug);
+  if (!topic) return res.redirect('/');
+  const origin = `${req.protocol}://${req.get('host')}`;
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: (topic.faqs || []).map((f) => ({
+      '@type': 'Question',
+      name: f.q,
+      acceptedAnswer: { '@type': 'Answer', text: f.a }
+    }))
+  };
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>${topic.title} | TalkDate Canada (19+)</title>
+<meta name="description" content="${topic.description}" />
+<link rel="canonical" href="${origin}/dating/${topic.slug}" />
+<meta property="og:title" content="${topic.title}" />
+<meta property="og:description" content="${topic.description}" />
+<script type="application/ld+json">${JSON.stringify(jsonLd)}</script>
+<style>
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: #fdf8f6; color: #1f1626; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 36px 20px; }
+  .card { background: #fff; border: 1px solid #f1dfe4; border-radius: 20px; padding: 26px; margin-bottom: 18px; box-shadow: 0 10px 30px rgba(31,22,38,0.06); }
+  .btn { display: inline-block; background: linear-gradient(135deg, #f43f5e, #be123c); color: #fff; text-decoration: none; font-weight: 700; padding: 14px 24px; border-radius: 14px; }
+  .links a { display: inline-block; margin: 4px 8px 4px 0; padding: 6px 12px; border-radius: 999px; background: #fdf2f4; color: #be123c; text-decoration: none; font-size: 13px; font-weight: 600; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div style="font-size:12px;font-weight:700;color:#be123c;margin-bottom:8px;">TALKDATE CANADA • 19+ ADULTS ONLY</div>
+      <h1 style="margin:0 0 12px;font-size:32px;">${topic.headline}</h1>
+      <p style="color:#5c4d63;line-height:1.65;">${topic.description}</p>
+      <p style="margin:20px 0;"><a class="btn" href="${origin}/?promo=TALKDATE50">Start Free &amp; Claim +50 Tokens (TALKDATE50)</a></p>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0;">Frequently Asked Questions</h2>
+      ${(topic.faqs || []).map((f) => `<div style="margin-bottom:14px;"><strong>${f.q}</strong><p style="margin:4px 0 0;color:#5c4d63;">${f.a}</p></div>`).join('')}
+    </div>
+    <div class="card links">
+      <h3 style="margin-top:0;">Join TalkDate in Your Canadian City</h3>
+      ${SEO_CITIES.slice(0, 12).map((c) => `<a href="${origin}/cities/${c.slug}">${c.name}, ${c.province}</a>`).join('')}
     </div>
     <p style="text-align:center;font-size:12px;color:#8a7a91;">&copy; ${new Date().getFullYear()} Sarg Tech Group • TalkDate 19+ Adults Only • <a href="${origin}/terms">Terms</a> • <a href="${origin}/privacy">Privacy</a></p>
   </div>
@@ -4244,6 +4525,37 @@ setInterval(() => {
             reason: `"${evt.title}" has reached its scheduled closing time and has been archived.`
           });
           cleanupSocketFromEvents(sock);
+        }
+      }
+    } else if (getEventStatus(evt) === 'UPCOMING' && Array.isArray(evt.rsvpUserIds) && evt.rsvpUserIds.length > 0) {
+      const msUntilStart = new Date(evt.startsAt).getTime() - now;
+      if (msUntilStart > 0 && msUntilStart <= 60 * 60 * 1000 && !evt.reminded60m) {
+        evt.reminded60m = true;
+        changed = true;
+        for (const uid of evt.rsvpUserIds) {
+          sendPushToUser(uid, {
+            title: `Starting in 1 Hour: ${evt.title}`,
+            body: 'Get ready for live face-to-face video speed-dating on TalkDate!',
+            tag: `rsvp-60-${evt.id}`
+          });
+          const u = (db.users || []).find((x) => x.id === uid);
+          if (u?.email && u.emailDripOptIn !== false) {
+            sendTransactionalEmail({
+              to: u.email,
+              subject: `Starting in 1 Hour: ${evt.title}`,
+              html: `<p>Hi @${u.screenName},</p><p>Your RSVPed TalkDate event <strong>${evt.title}</strong> starts in 1 hour! Open TalkDate to join the lobby early.</p>`
+            }).catch(() => {});
+          }
+        }
+      } else if (msUntilStart > 0 && msUntilStart <= 10 * 60 * 1000 && !evt.reminded10m) {
+        evt.reminded10m = true;
+        changed = true;
+        for (const uid of evt.rsvpUserIds) {
+          sendPushToUser(uid, {
+            title: `Starting in 10 Minutes: ${evt.title}`,
+            body: 'The lobby is warming up — jump in now!',
+            tag: `rsvp-10-${evt.id}`
+          });
         }
       }
     }

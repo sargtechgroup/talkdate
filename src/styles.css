@@ -1017,3 +1017,24 @@ select option {
 .frame-rose-velvet { border: 2px solid #e11d48 !important; animation: roseGlow 2.4s ease-in-out infinite; }
 .frame-neon-pulse { border: 2px solid #9333ea !important; animation: neonGlow 2.2s ease-in-out infinite; }
 .frame-royal-diamond { border: 2px solid #f59e0b !important; animation: diamondGlow 3s linear infinite; }
+
+/* Luxury Skeleton Loading & Smooth Card Transitions (Option 1 & 5) */
+@keyframes shimmerBg {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+.skeleton-card {
+  border-radius: 22px;
+  height: 410px;
+  background: linear-gradient(90deg, #f8eff2 25%, #fff7f9 50%, #f8eff2 75%);
+  background-size: 800px 100%;
+  animation: shimmerBg 1.5s infinite linear;
+  border: 1px solid var(--border);
+}
+.profile-card {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+}
+.profile-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 18px 40px rgba(31, 22, 38, 0.1);
+}

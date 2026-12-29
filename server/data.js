@@ -176,6 +176,106 @@ export const CANADIAN_CITY_COORDS = {
   mississauga: { lat: 43.589, lon: -79.6441 }
 };
 
+export const CLEAN_LAUNCH_FLAGS = [
+  'aiWhyYouClick',
+  'aiBioCoach',
+  'activeResponseBadges',
+  'virtualTokenGifts',
+  'whoViewedMe',
+  'inPersonMixers',
+  'adminBroadcastBanner',
+  'bilingualEnFr'
+];
+
+export const SEO_CITIES = [
+  { slug: 'toronto', name: 'Toronto', province: 'ON', region: 'GTA' },
+  { slug: 'vancouver', name: 'Vancouver', province: 'BC', region: 'Lower Mainland' },
+  { slug: 'montreal', name: 'Montreal', province: 'QC', region: 'Greater Montreal' },
+  { slug: 'calgary', name: 'Calgary', province: 'AB', region: 'Southern Alberta' },
+  { slug: 'ottawa', name: 'Ottawa', province: 'ON', region: 'National Capital Region' },
+  { slug: 'edmonton', name: 'Edmonton', province: 'AB', region: 'Central Alberta' },
+  { slug: 'winnipeg', name: 'Winnipeg', province: 'MB', region: 'Manitoba' },
+  { slug: 'halifax', name: 'Halifax', province: 'NS', region: 'Atlantic Canada' },
+  { slug: 'quebec-city', name: 'Quebec City', province: 'QC', region: 'Capitale-Nationale' },
+  { slug: 'victoria', name: 'Victoria', province: 'BC', region: 'Vancouver Island' },
+  { slug: 'hamilton', name: 'Hamilton', province: 'ON', region: 'Golden Horseshoe' },
+  { slug: 'mississauga', name: 'Mississauga', province: 'ON', region: 'Peel Region' },
+  { slug: 'brampton', name: 'Brampton', province: 'ON', region: 'Peel Region' },
+  { slug: 'surrey', name: 'Surrey', province: 'BC', region: 'Metro Vancouver' },
+  { slug: 'kitchener', name: 'Kitchener', province: 'ON', region: 'Waterloo Region' },
+  { slug: 'london', name: 'London', province: 'ON', region: 'Southwestern Ontario' },
+  { slug: 'saskatoon', name: 'Saskatoon', province: 'SK', region: 'Saskatchewan' },
+  { slug: 'regina', name: 'Regina', province: 'SK', region: 'Saskatchewan' },
+  { slug: 'st-johns', name: "St. John's", province: 'NL', region: 'Newfoundland' },
+  { slug: 'kelowna', name: 'Kelowna', province: 'BC', region: 'Okanagan Valley' }
+];
+
+export const SEO_TOPICS = [
+  {
+    slug: 'video-speed-dating-canada',
+    title: 'Live Video Speed-Dating in Canada (19+)',
+    shortTitle: 'Video Speed-Dating Canada',
+    description: 'Skip endless texting. Join live 5-minute face-to-face video speed-dating events across Canada with balanced ratios, @ScreenName privacy, and zero fake profiles.',
+    headline: 'Meet Real Canadian Singles Face-to-Face in 5 Minutes',
+    faqs: [
+      { q: 'How does TalkDate video speed-dating work?', a: 'RSVP to a scheduled themed event (like Thursday 8 PM Dog Lovers or 30+ Serious), join the lobby, and get paired for live 5-minute HD video rounds. If both tap Spark or say Yes after the round, you unlock private messaging.' },
+      { q: 'Is the first video speed-date free?', a: 'Yes. Every verified 19+ member gets 1 Free Preview Video Speed-Date before subscribing.' }
+    ]
+  },
+  {
+    slug: 'serious-relationships-30-plus',
+    title: 'Serious 30+ Relationship Dating App in Canada',
+    shortTitle: 'Serious 30+ Dating',
+    description: 'Built for emotionally mature 30+ Canadian singles tired of casual swipe apps. Mandatory 500-word stories, Compatibility Matrix weights, and optional Executive Concierge intros.',
+    headline: 'Intentional 30+ Dating Without the Games',
+    faqs: [
+      { q: 'Why does TalkDate require 500-word bios?', a: '500-word stories filter out low-effort swipers and bots so you spend your time only with singles looking for a genuine, lasting relationship.' },
+      { q: 'What is Executive Concierge?', a: 'Our $149 CAD/mo Concierge tier adds dedicated curated 1-on-1 video introductions plus Platinum perks like Incognito Mode and Who Viewed Me.' }
+    ]
+  },
+  {
+    slug: 'dog-lovers-dating-canada',
+    title: 'Dog Lovers Dating & Video Mixers in Canada',
+    shortTitle: 'Dog Lovers Dating',
+    description: 'Meet fellow Canadian dog owners and animal lovers through hobby-matched Compatibility Matrix profiles and live Dog Lovers Video Speed-Dating nights.',
+    headline: 'Date Someone Who Loves Dogs as Much as You Do',
+    faqs: [
+      { q: 'Can I filter matches by pets?', a: 'Yes. Filter Discover by pet preferences and join themed Dog Lovers Video Mixers hosted weekly.' }
+    ]
+  },
+  {
+    slug: 'safe-verified-dating-app',
+    title: 'Safe, Verified 19+ Dating App with Private Screen Names',
+    shortTitle: 'Safe & Verified Dating',
+    description: 'Your legal full name is never shown to other users. TalkDate uses @ScreenName privacy, selfie verification, duplicate-photo checks, 7-day safety review archives, and 24/7 moderation.',
+    headline: 'Privacy-First Dating Built Around Real Trust & Safety',
+    faqs: [
+      { q: 'Can other members see my real legal name?', a: 'Never. Only your @ScreenName is public. Legal full names are strictly encrypted/private for billing and Site Admin safety compliance.' },
+      { q: 'Does TalkDate offer Incognito Mode?', a: 'Yes. Platinum VIP and Concierge members can enable Incognito Mode so only people they explicitly Like can view their profile.' }
+    ]
+  },
+  {
+    slug: 'anti-ghosting-dating-canada',
+    title: 'Anti-Ghosting Dating Site in Canada — TalkDate',
+    shortTitle: 'Anti-Ghosting Dating',
+    description: 'End ghosting culture with TalkDate: 1-tap Graceful Close notes, 24-hour Second-Date follow-ups, Read-Before-You-Like gates, and Green Flag video reputation badges.',
+    headline: 'A Respectful Dating Community With Zero Ghosting',
+    faqs: [
+      { q: 'How does TalkDate prevent ghosting?', a: 'Graceful Close lets members end a conversation kindly in one tap, and post-date follow-ups keep everyone respectful and transparent.' }
+    ]
+  },
+  {
+    slug: 'bilingual-dating-montreal-quebec',
+    title: 'Bilingual English & French Dating App (Montreal & Quebec)',
+    shortTitle: 'Bilingual EN/FR Dating',
+    description: 'Switch instantly between English and French on TalkDate. Meet verified 19+ singles across Montreal, Quebec City, Ottawa, and bilingual Canada through live video mixers.',
+    headline: 'Rencontres Vidéo 19+ Bilingues au Québec et au Canada',
+    faqs: [
+      { q: 'Does TalkDate support French and English?', a: 'Yes. Toggle EN/FR anytime inside the app to connect effortlessly across Quebec, Ottawa, and all of Canada.' }
+    ]
+  }
+];
+
 export const DEFAULT_FEATURE_FLAGS = Object.fromEntries(
   FEATURE_FLAG_CATALOG.map((f) => [f.key, true])
 );
@@ -216,6 +316,28 @@ export const MEMBERSHIP_PLANS = [
     priceTokens: 1400,
     badge: 'Best Value • Save $40',
     savings: 'Save $40.00 CAD'
+  },
+  {
+    id: 'plan-platinum',
+    months: 1,
+    tier: 'platinum',
+    name: 'Platinum VIP',
+    priceCad: 39.99,
+    priceTokens: 400,
+    bonusTokens: 100,
+    badge: 'VIP • Incognito + 100 Tokens',
+    savings: 'Includes Incognito, Who Viewed Me & Priority Queue'
+  },
+  {
+    id: 'plan-concierge',
+    months: 1,
+    tier: 'concierge',
+    name: 'Executive Concierge',
+    priceCad: 149.0,
+    priceTokens: 1490,
+    bonusTokens: 300,
+    badge: '30+ Executive Matchmaking',
+    savings: 'Dedicated Curated 1-on-1 Video Intros + All Platinum Perks'
   }
 ];
 

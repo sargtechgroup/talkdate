@@ -243,6 +243,28 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
   const [admirersData, setAdmirersData] = useState({ unlocked: false, admirers: [], unlockCostTokens: 20 });
   const [viewersData, setViewersData] = useState(null);
   const [successStories, setSuccessStories] = useState([]);
+  const [nextEvent, setNextEvent] = useState(null);
+
+  async function loadNextEvent() {
+    try {
+      const res = await apiRequest('/api/video-events');
+      const liveOrUp = (res.events || []).filter((e) => e.status === 'LIVE NOW' || e.status === 'UPCOMING');
+      setNextEvent(liveOrUp[0] || null);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleRsvpNextEvent() {
+    if (!nextEvent) return;
+    try {
+      const res = await apiRequest(`/api/video-events/${nextEvent.id}/rsvp`, { method: 'POST' });
+      setNextEvent(res.event);
+      showToast(res.rsvped ? `Confirmed RSVP for "${nextEvent.title}"! We'll alert you 1h & 10m before start.` : 'RSVP removed.');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
 
   async function loadViewers() {
     try {
@@ -312,6 +334,7 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
       // ignore
     }
     loadViewers();
+    loadNextEvent();
   }
 
   async function handleDailyCheckIn() {
@@ -416,6 +439,50 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
           <span className="badge badge-rose">{profiles.length} Matches</span>
         </div>
       </div>
+
+      {/* Preview Mode Reminder Banner (Option 2) */}
+      {user?.bioCompleted === false && (
+        <div className="soft-panel" style={{ marginBottom: 14, background: '#fffbeb', borderColor: '#fde68a', fontSize: '0.84rem', color: '#92400e' }}>
+          <strong>Preview Mode Active:</strong> Browse your matches freely! Complete your 500-word story in <strong>My Profile &amp; Matrix</strong> to unlock Likes &amp; Messaging.
+        </div>
+      )}
+
+      {/* Option 3: Next Live Video Event FOMO Countdown & RSVP Banner */}
+      {nextEvent && (
+        <div
+          className="card"
+          style={{
+            marginBottom: 16,
+            padding: '14px 18px',
+            background: 'linear-gradient(135deg, #be123c, #e11d48)',
+            color: '#fff',
+            border: 'none',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 12,
+            flexWrap: 'wrap'
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.06em', opacity: 0.9 }}>
+              {nextEvent.status === 'LIVE NOW' ? 'LIVE RIGHT NOW' : 'NEXT LIVE VIDEO MIXER'} • {nextEvent.rsvpCount || 1} SINGLES RSVPED
+            </div>
+            <div style={{ fontSize: '1.08rem', fontWeight: 800 }}>{nextEvent.title}</div>
+            <div style={{ fontSize: '0.8rem', opacity: 0.9 }}>
+              {new Date(nextEvent.startsAt).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ background: '#fff', color: '#be123c', fontWeight: 800 }}
+            onClick={handleRsvpNextEvent}
+          >
+            {nextEvent.rsvpedByMe ? '✓ RSVPed — Going!' : "I'm Going (RSVP)"}
+          </button>
+        </div>
+      )}
 
       {/* #19 Weekly Top 3 Soulmate Picks */}
       {flags.weeklySoulmatePicks && profiles.length > 0 && (
@@ -684,8 +751,10 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
       )}
 
       {loading ? (
-        <div className="card" style={{ textAlign: 'center', padding: 48, color: 'var(--text-muted)' }}>
-          Calculating Compatibility Matrix scores...
+        <div className="profiles-grid">
+          {[0, 1, 2, 3, 4, 5].map((idx) => (
+            <div key={idx} className="skeleton-card" />
+          ))}
         </div>
       ) : profiles.length === 0 ? (
         <div className="card" style={{ textAlign: 'center', padding: 48 }}>
