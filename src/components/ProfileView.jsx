@@ -18,6 +18,9 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
     hobbies: user.hobbies || [],
     lifestyle: user.lifestyle || {},
     paused: Boolean(user.paused),
+    freeTonight: Boolean(user.freeTonight),
+    emailDripOptIn: user.emailDripOptIn !== false,
+    valuesCard: user.valuesCard || { spirituality: '', finances: '', relocation: '', pets: '' },
     matrix: user.matrix || {
       socialEnergy: 5,
       spontaneity: 5,
@@ -177,6 +180,80 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
     } catch (err) {
       showToast(err.message);
     }
+  }
+
+  async function handleToggle2FA() {
+    try {
+      const res = await apiRequest('/api/security/2fa', {
+        method: 'POST',
+        body: JSON.stringify({ enabled: !user.twoFactorEnabled })
+      });
+      onUserUpdate(res.user);
+      showToast(res.user.twoFactorEnabled ? '🔐 Two-Factor Authentication enabled!' : '2FA disabled.');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleRevokeSessions() {
+    try {
+      const res = await apiRequest('/api/security/revoke-sessions', { method: 'POST' });
+      showToast(res.message);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function downloadVibeCard() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 720;
+    canvas.height = 900;
+    const ctx = canvas.getContext('2d');
+    const grad = ctx.createLinearGradient(0, 0, 720, 900);
+    grad.addColorStop(0, '#fff1f2');
+    grad.addColorStop(1, '#fef3c7');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 720, 900);
+    ctx.fillStyle = '#be123c';
+    ctx.font = 'bold 42px Georgia, serif';
+    ctx.fillText('TalkDate • 19+ Vibe Card', 48, 88);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 54px sans-serif';
+    ctx.fillText(`@${user.screenName}`, 48, 175);
+    ctx.fillStyle = '#475569';
+    ctx.font = '26px sans-serif';
+    ctx.fillText(`${user.age} • ${user.location} • ✓ Privacy-First`, 48, 222);
+    ctx.fillStyle = '#be123c';
+    ctx.font = 'bold 28px sans-serif';
+    ctx.fillText('Top Hobbies:', 48, 305);
+    ctx.fillStyle = '#1e293b';
+    ctx.font = '24px sans-serif';
+    ctx.fillText((form.hobbies || []).slice(0, 5).join(' • ') || 'Deep Talks & Live Video Dates', 48, 348);
+    ctx.fillStyle = '#be123c';
+    ctx.font = 'bold 28px sans-serif';
+    ctx.fillText('Compatibility Matrix:', 48, 440);
+    const dims = Object.entries(form.matrix || {});
+    dims.forEach(([k, v], i) => {
+      const y = 490 + i * 54;
+      ctx.fillStyle = '#334155';
+      ctx.font = '22px sans-serif';
+      ctx.fillText(`${k}: ${v}/10`, 48, y);
+      ctx.fillStyle = '#fecdd3';
+      ctx.fillRect(260, y - 18, 380, 18);
+      ctx.fillStyle = '#e11d48';
+      ctx.fillRect(260, y - 18, (380 * Number(v || 5)) / 10, 18);
+    });
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText(`Join me on TalkDate! Use Referral Code: ${user.referralCode || 'TALKDATE'}`, 48, 810);
+    ctx.fillStyle = '#059669';
+    ctx.font = '22px sans-serif';
+    ctx.fillText('We both get +50 Free Tokens • Sarg Tech Group (19+)', 48, 850);
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = `TalkDate-VibeCard-${user.screenName}.png`;
+    a.click();
+    showToast('✨ Downloaded your privacy-safe Vibe Card PNG! Share it for +50 Token referrals.');
   }
 
   async function openSelfieCamera() {
@@ -499,6 +576,106 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
             />
             {form.paused ? 'Profile Paused' : 'Visible in Discover'}
           </label>
+        </div>
+      )}
+
+      {/* #27 Free Tonight Toggle + #42 Shareable Vibe Card + #35 2FA & Sessions + #39 CASL Drip */}
+      {(flags.freeTonightToggle || flags.shareableVibeCard || flags.twoFactorSessions || flags.reengagementDripEmails) && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
+          {flags.freeTonightToggle && (
+            <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div>
+                <strong>🟢 Free Tonight for Video?</strong>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Show a live green badge on Discover (click Save Changes).</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(form.freeTonight)}
+                onChange={(e) => setForm({ ...form, freeTonight: e.target.checked })}
+                style={{ width: 18, height: 18 }}
+              />
+            </div>
+          )}
+
+          {flags.shareableVibeCard && (
+            <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div>
+                <strong>✨ My TalkDate Vibe Card</strong>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Download a privacy-safe social card with your +50 Token code.</div>
+              </div>
+              <button type="button" className="btn btn-gold btn-sm" onClick={downloadVibeCard}>
+                Download PNG
+              </button>
+            </div>
+          )}
+
+          {flags.twoFactorSessions && (
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <strong>🔐 2FA &amp; Active Sessions</strong>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className={`btn btn-sm ${user.twoFactorEnabled ? 'btn-primary' : 'btn-secondary'}`} onClick={handleToggle2FA}>
+                  {user.twoFactorEnabled ? '2FA Enabled ✓' : 'Enable 2FA'}
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={handleRevokeSessions}>
+                  Sign Out Other Devices
+                </button>
+              </div>
+            </div>
+          )}
+
+          {flags.reengagementDripEmails && (
+            <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div>
+                <strong>📧 Event &amp; Likes Email Alerts (CASL)</strong>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Receive city video mixer &amp; match reminders.</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(form.emailDripOptIn)}
+                onChange={(e) => setForm({ ...form, emailDripOptIn: e.target.checked })}
+                style={{ width: 18, height: 18 }}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* #36 Values & Life Goals Deep-Dive Card */}
+      {flags.valuesLifeGoalsCards && (
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <strong>💎 Values &amp; Life Goals Deep-Dive (Boosts Match Potential %)</strong>
+          <div className="form-grid">
+            <select
+              value={form.valuesCard?.spirituality || ''}
+              onChange={(e) => setForm({ ...form, valuesCard: { ...(form.valuesCard || {}), spirituality: e.target.value } })}
+            >
+              <option value="">Spirituality / Faith (Optional)</option>
+              <option value="Spiritual">Spiritual</option>
+              <option value="Christian">Christian</option>
+              <option value="Jewish">Jewish</option>
+              <option value="Muslim">Muslim</option>
+              <option value="Agnostic / Atheist">Agnostic / Atheist</option>
+              <option value="Open-Minded">Open-Minded</option>
+            </select>
+            <select
+              value={form.valuesCard?.relocation || ''}
+              onChange={(e) => setForm({ ...form, valuesCard: { ...(form.valuesCard || {}), relocation: e.target.value } })}
+            >
+              <option value="">Open to Relocating?</option>
+              <option value="Rooted Locally">Rooted Locally</option>
+              <option value="Open Within Canada">Open Within Canada</option>
+              <option value="Open Globally">Open Globally</option>
+            </select>
+            <select
+              value={form.valuesCard?.finances || ''}
+              onChange={(e) => setForm({ ...form, valuesCard: { ...(form.valuesCard || {}), finances: e.target.value } })}
+            >
+              <option value="">Financial Style</option>
+              <option value="Planner & Saver">Planner &amp; Saver</option>
+              <option value="Balanced">Balanced</option>
+              <option value="Spontaneous & Generous">Spontaneous &amp; Generous</option>
+            </select>
+          </div>
         </div>
       )}
 

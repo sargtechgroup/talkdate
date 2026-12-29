@@ -42,6 +42,20 @@ export default function App() {
   const [incomingVideoRequest, setIncomingVideoRequest] = useState(null);
   const [pendingDirectSession, setPendingDirectSession] = useState(null);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [lang, setLang] = useState(() => localStorage.getItem('talkdate_lang') || 'en');
+  const [liveBroadcast, setLiveBroadcast] = useState(null);
+  const [broadcastDismissed, setBroadcastDismissed] = useState(false);
+
+  const T = lang === 'fr'
+    ? { discover: 'Découvrir', video: 'Vidéo', chat: 'Messages', store: 'Forfaits', profile: 'Profil' }
+    : { discover: 'Discover', video: 'Video', chat: 'Chat', store: 'Plans', profile: 'Profile' };
+
+  function toggleLang() {
+    const next = lang === 'en' ? 'fr' : 'en';
+    setLang(next);
+    localStorage.setItem('talkdate_lang', next);
+    showToast(next === 'fr' ? '🇨🇦 Langue changée en Français (FR)' : '🇨🇦 Language switched to English (EN)');
+  }
   const [pushEnabled, setPushEnabled] = useState(
     typeof Notification !== 'undefined' && Notification.permission === 'granted'
   );
@@ -182,6 +196,9 @@ export default function App() {
         const data = JSON.parse(event.data);
         if (data.type === 'chat_message') {
           setIncomingMessage(data.message);
+        } else if (data.type === 'admin_broadcast') {
+          setLiveBroadcast(data.broadcast || null);
+          setBroadcastDismissed(false);
         } else if (data.type === 'incoming_video_date_request') {
           setIncomingVideoRequest(data);
         } else if (data.type === 'video_date_request_status') {
@@ -416,6 +433,16 @@ export default function App() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {config?.featureFlags?.bilingualEnFr && (
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ padding: '4px 8px', fontSize: '0.74rem', fontWeight: 800 }}
+                onClick={toggleLang}
+                title="Switch English / Français"
+              >
+                {lang === 'en' ? 'FR' : 'EN'}
+              </button>
+            )}
             <button
               className="btn btn-secondary btn-sm"
               style={{ padding: '6px 10px', fontSize: '0.76rem' }}
@@ -457,11 +484,11 @@ export default function App() {
         {/* Native-Style Mobile Bottom Tab Bar */}
         <nav className="mobile-bottom-nav">
           {[
-            { id: 'discover', label: 'Discover', icon: Compass },
-            { id: 'video', label: 'Video', icon: Video },
-            { id: 'chat', label: 'Chat', icon: MessageCircle },
-            { id: 'store', label: 'Plans', icon: Crown },
-            { id: 'profile', label: 'Profile', icon: User }
+            { id: 'discover', label: T.discover, icon: Compass },
+            { id: 'video', label: T.video, icon: Video },
+            { id: 'chat', label: T.chat, icon: MessageCircle },
+            { id: 'store', label: T.store, icon: Crown },
+            { id: 'profile', label: T.profile, icon: User }
           ].map((item) => {
             const Icon = item.icon;
             return (
@@ -478,6 +505,34 @@ export default function App() {
         </nav>
 
         <main className="main-container">
+          {/* #25 Live Admin Broadcast Banner */}
+          {config?.featureFlags?.adminBroadcastBanner !== false && !broadcastDismissed && (liveBroadcast || config?.activeBroadcast) && (
+            <div
+              className="card"
+              style={{
+                marginBottom: 16,
+                padding: '10px 16px',
+                background: 'linear-gradient(135deg, #be123c, #e11d48)',
+                color: '#fff',
+                border: 'none',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 10
+              }}
+            >
+              <span style={{ fontSize: '0.88rem', fontWeight: 700 }}>
+                📢 {(liveBroadcast || config?.activeBroadcast)?.message}
+              </span>
+              <button
+                type="button"
+                onClick={() => setBroadcastDismissed(true)}
+                style={{ color: '#fff', fontWeight: 800, fontSize: '0.85rem' }}
+              >
+                ✕
+              </button>
+            </div>
+          )}
           {tab === 'discover' && (
             <DiscoverView
               user={user}

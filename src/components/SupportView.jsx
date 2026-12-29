@@ -55,6 +55,24 @@ export default function SupportView({ user, config, showToast }) {
   // #20 Couples Success Story state
   const [partnerScreenName, setPartnerScreenName] = useState('');
   const [storyText, setStoryText] = useState('');
+  // #41 City Ambassador Host Application state
+  const [ambCity, setAmbCity] = useState(user.location || '');
+  const [ambPitch, setAmbPitch] = useState('');
+
+  async function handleApplyAmbassador(e) {
+    e.preventDefault();
+    if (!ambCity.trim() || !ambPitch.trim()) return;
+    try {
+      await apiRequest('/api/ambassador/apply', {
+        method: 'POST',
+        body: JSON.stringify({ city: ambCity, pitch: ambPitch })
+      });
+      setAmbPitch('');
+      showToast('🏙️ City Ambassador application sent to Site Admin! Approved hosts earn 15% Token rev-share.');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
 
   // Dispute form
   const [disputeReason, setDisputeReason] = useState('');
@@ -291,6 +309,24 @@ export default function SupportView({ user, config, showToast }) {
               <button type="submit" className="btn btn-primary btn-sm">
                 Publish to Couples Success Wall
               </button>
+            </form>
+          )}
+
+          {flags.cityAmbassadorHosts && (
+            <form className="card" onSubmit={handleApplyAmbassador} style={{ display: 'flex', flexDirection: 'column', gap: 10, background: '#fef3c7', borderColor: '#fde68a' }}>
+              <h3 style={{ color: '#92400e' }}>🏙️ Become a TalkDate City Ambassador Host</h3>
+              <p style={{ fontSize: '0.82rem', color: '#78350f' }}>
+                {user.isCityAmbassador
+                  ? `✓ You are an approved City Ambassador! You earn 15% Token revenue share on your hosted ticketed mixers (${user.ambassadorEarnings || 0} 🪙 earned).`
+                  : 'Host curated live Video Dating Mixers in your Canadian city and earn 15% Token revenue share on every ticket sold!'}
+              </p>
+              {!user.isCityAmbassador && (
+                <>
+                  <input placeholder="Your City (e.g. Toronto, ON)" value={ambCity} onChange={(e) => setAmbCity(e.target.value)} required />
+                  <textarea rows={3} placeholder="What kind of themed Video Dating Events would you host?" value={ambPitch} onChange={(e) => setAmbPitch(e.target.value)} required />
+                  <button type="submit" className="btn btn-gold btn-sm">Apply for 15% Host Rev-Share</button>
+                </>
+              )}
             </form>
           )}
         </div>

@@ -28,6 +28,68 @@ export default function ChatView({
   const [text, setText] = useState('');
   const [showEmojiTray, setShowEmojiTray] = useState(false);
   const [showGiftTray, setShowGiftTray] = useState(false);
+  const [wingmanTips, setWingmanTips] = useState([]);
+  const [sendingClip, setSendingClip] = useState(false);
+
+  async function handleLoadWingman() {
+    if (!activePartner) return;
+    try {
+      const res = await apiRequest(`/api/chat/${activePartner.id}/wingman`);
+      setWingmanTips(res.suggestions || []);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleSecondDateVote(wantSecondDate) {
+    if (!activePartner) return;
+    try {
+      const res = await apiRequest('/api/dates/second-date-vote', {
+        method: 'POST',
+        body: JSON.stringify({ partnerId: activePartner.id, wantSecondDate })
+      });
+      if (res.mutualSecondDate) {
+        showToast(`🎉 Second Date Spark with @${activePartner.screenName}! You both voted YES!`);
+      } else if (wantSecondDate) {
+        showToast('Recorded your YES for a Second Date! We will alert you if they say YES too.');
+      } else {
+        showToast('Sent a kind Graceful Close note.');
+      }
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function handleAttachMediaClip(e) {
+    const file = e.target.files?.[0];
+    if (!file || !activePartner) return;
+    if (file.size > 3.5 * 1024 * 1024) {
+      showToast('Please pick an audio or video clip under 3.5 MB.');
+      return;
+    }
+    const mediaType = file.type.startsWith('video') ? 'video' : 'audio';
+    setSendingClip(true);
+    const reader = new FileReader();
+    reader.onloadend = async () => {
+      try {
+        const res = await apiRequest(`/api/messages/${activePartner.id}`, {
+          method: 'POST',
+          body: JSON.stringify({
+            text: mediaType === 'video' ? '🎬 Sent a short video clip' : '🎙️ Sent a voice message',
+            mediaUrl: reader.result,
+            mediaType
+          })
+        });
+        setMessages((prev) => [...prev, res.message]);
+        showToast(mediaType === 'video' ? '🎬 Video clip sent!' : '🎙️ Voice message sent!');
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        setSendingClip(false);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
   const [showDatePlanner, setShowDatePlanner] = useState(false);
   const [selectedEmoji, setSelectedEmoji] = useState(null);
   const [partnerTyping, setPartnerTyping] = useState(false);
@@ -411,6 +473,26 @@ export default function ChatView({
                       🤝 Close
                     </button>
                   )}
+                  {flags.aiChatWingman && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={handleLoadWingman}
+                      title="AI Conversation Wingman Icebreakers"
+                    >
+                      🤖 Wingman
+                    </button>
+                  )}
+                  {flags.secondDateFollowUp && (
+                    <button
+                      type="button"
+                      className="btn btn-gold btn-sm"
+                      onClick={() => handleSecondDateVote(window.confirm(`Did you feel a spark with @${activePartner.screenName}? Click OK for YES (Second Date!), or Cancel to send a kind Graceful Close.`))}
+                      title="24h Second-Date Follow-Up"
+                    >
+                      🎉 2nd Date?
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
@@ -450,6 +532,12 @@ export default function ChatView({
                         </div>
                       )}
                       {msg.text && <div>{msg.text}</div>}
+                      {msg.mediaUrl && msg.mediaType === 'audio' && (
+                        <audio controls src={msg.mediaUrl} style={{ marginTop: 6, maxWidth: 220, height: 32 }} />
+                      )}
+                      {msg.mediaUrl && msg.mediaType === 'video' && (
+                        <video controls playsInline src={msg.mediaUrl} style={{ marginTop: 6, maxWidth: 230, borderRadius: 10 }} />
+                      )}
                       {isMe && (
                         <div style={{ fontSize: '0.68rem', opacity: 0.85, marginTop: 4, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 3 }}>
                           {msg.readAt ? (
@@ -529,6 +617,26 @@ export default function ChatView({
                       </button>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {wingmanTips.length > 0 && (
+                <div style={{ padding: '8px 14px', background: '#f5f3ff', borderTop: '1px solid #ddd6fe', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', color: '#6d28d9', fontWeight: 700 }}>
+                    <span>🤖 AI Conversation Wingman (Click to fill):</span>
+                    <button type="button" onClick={() => setWingmanTips([])}>✕</button>
+                  </div>
+                  {wingmanTips.map((tip, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      className="soft-panel"
+                      style={{ textAlign: 'left', fontSize: '0.78rem', padding: '6px 10px' }}
+                      onClick={() => { setText(tip); setWingmanTips([]); }}
+                    >
+                      &ldquo;{tip}&rdquo;
+                    </button>
+                  ))}
                 </div>
               )}
 
@@ -675,6 +783,12 @@ export default function ChatView({
                   value={text}
                   onChange={(e) => notifyTyping(e.target.value)}
                 />
+                {flags.chatVoiceVideoClips && (
+                  <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', padding: '8px 10px' }} title="Send Voice or Short Video Clip">
+                    {sendingClip ? '...' : '🎙️'}
+                    <input type="file" accept="audio/*,video/*" style={{ display: 'none' }} onChange={handleAttachMediaClip} />
+                  </label>
+                )}
                 <button type="submit" className="btn btn-primary btn-sm">
                   <Send size={15} /> Send
                 </button>

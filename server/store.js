@@ -141,6 +141,23 @@ function createInitialDb() {
       }
     ],
     featureFlags: { ...DEFAULT_FEATURE_FLAGS },
+    giftCards: [],
+    promoCodes: [
+      {
+        code: 'TALKDATE50',
+        bonusTokens: 50,
+        maxUses: 500,
+        usedBy: [],
+        active: true,
+        creatorName: 'TalkDate Launch',
+        createdAt: new Date().toISOString()
+      }
+    ],
+    activeBroadcast: null,
+    secondDateVotes: [],
+    photoHashes: [],
+    ambassadorApplications: [],
+    superIntros: [],
     vapidKeys: null
   };
 }
@@ -294,9 +311,30 @@ function migrateDbIfNeeded(db) {
     }
   }
 
-  // Prune 7-day video date recordings older than their expiresAt timestamp
+  if (!Array.isArray(db.giftCards)) { db.giftCards = []; changed = true; }
+  if (!Array.isArray(db.promoCodes)) {
+    db.promoCodes = [
+      {
+        code: 'TALKDATE50',
+        bonusTokens: 50,
+        maxUses: 500,
+        usedBy: [],
+        active: true,
+        creatorName: 'TalkDate Launch',
+        createdAt: new Date().toISOString()
+      }
+    ];
+    changed = true;
+  }
+  if (db.activeBroadcast === undefined) { db.activeBroadcast = null; changed = true; }
+  if (!Array.isArray(db.secondDateVotes)) { db.secondDateVotes = []; changed = true; }
+  if (!Array.isArray(db.photoHashes)) { db.photoHashes = []; changed = true; }
+  if (!Array.isArray(db.ambassadorApplications)) { db.ambassadorApplications = []; changed = true; }
+  if (!Array.isArray(db.superIntros)) { db.superIntros = []; changed = true; }
+
+  // Prune 7-day video date recordings older than their expiresAt timestamp (NEVER purge Legal Hold)
   const beforeRec = db.videoRecordings.length;
-  db.videoRecordings = db.videoRecordings.filter((r) => new Date(r.expiresAt).getTime() > now);
+  db.videoRecordings = db.videoRecordings.filter((r) => r.heldForEvidence || new Date(r.expiresAt).getTime() > now);
   if (db.videoRecordings.length !== beforeRec) {
     changed = true;
   }

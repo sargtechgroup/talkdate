@@ -3,6 +3,7 @@ import cors from 'cors';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import multer from 'multer';
@@ -19,6 +20,7 @@ import {
   CITY_DATE_SPOTS,
   FEATURE_FLAG_CATALOG,
   DEFAULT_FEATURE_FLAGS,
+  SYNC_VIDEO_PROMPTS,
   MEMBERSHIP_PLANS,
   TOKEN_BUNDLES,
   CANADIAN_CITIES,
@@ -30,7 +32,7 @@ import {
   FREE_EMOJIS,
   PAID_EMOJI_PACKS
 } from './data.js';
-import { calculateMatchPotential, countWords } from './matching.js';
+import { calculateMatchPotential, countWords, estimateDistanceKm } from './matching.js';
 import { initStorage, getStorageMode, loadDb, saveDb, sanitizePublicUser, sanitizeSelfUser } from './store.js';
 import { moderateText, moderateVideoFrame } from './moderation.js';
 import { ensureVapidConfigured, sendPushToUser } from './push.js';
@@ -329,6 +331,8 @@ app.get('/api/config', (_req, res) => {
     cityDateSpots: CITY_DATE_SPOTS,
     featureFlags: db.featureFlags || DEFAULT_FEATURE_FLAGS,
     featureFlagCatalog: FEATURE_FLAG_CATALOG,
+    syncVideoPrompts: SYNC_VIDEO_PROMPTS,
+    activeBroadcast: db.activeBroadcast || null,
     cities: CANADIAN_CITIES,
     sexOptions: SEX_OPTIONS,
     genderOptions: GENDER_OPTIONS,
@@ -708,14 +712,372 @@ app.post('/api/billing/verify-stripe-session', authMiddleware, async (req, res) 
   }
 });
 
-// ── Image Upload (Azure Blob Storage when configured, local disk fallback) ─
+// ── Image Upload (Azure Blob Storage when configured, local disk fallback + Anti-Catfish SHA-256 Hash Check) ─
 app.post('/api/uploads', upload.array('photos', 10), async (req, res) => {
   const files = req.files || [];
   const urls = [];
+  const db = loadDb();
+  db.photoHashes = db.photoHashes || [];
+  let uploaderId = null;
+  try {
+    const authHeader = req.headers.authorization || '';
+    if (authHeader.startsWith('Bearer ')) {
+      const payload = jwt.verify(authHeader.slice(7), JWT_SECRET);
+      uploaderId = payload.userId;
+    }
+  } catch {
+    // optional auth on signup upload
+  }
   for (const f of files) {
+    // #34 Anti-Catfish duplicate photo hash check
+    if (db.featureFlags?.antiCatfishPhotoHash !== false && f.path && fs.existsSync(f.path)) {
+      try {
+        const buf = fs.readFileSync(f.path);
+        const hash = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 24);
+        const existing = db.photoHashes.find((h) => h.hash === hash && h.userId && uploaderId && h.userId !== uploaderId);
+        if (existing) {
+          db.moderationLogs = db.moderationLogs || [];
+          db.moderationLogs.unshift({
+            id: `mod-${uuidv4().slice(0, 8)}`,
+            type: 'anti_catfish_duplicate',
+            screenName: uploaderId || 'SignupUser',
+            reason: `Anti-Catfish Alert: Uploaded photo matches another member's photo hash (${hash}).`,
+            createdAt: new Date().toISOString()
+          });
+        } else {
+          db.photoHashes.push({ hash, userId: uploaderId, at: new Date().toISOString() });
+        }
+        saveDb(db);
+      } catch {
+        // ignore hash errors
+      }
+    }
     urls.push(await persistUploadedFile(f, UPLOADS_DIR));
   }
   res.json({ urls });
+});
+
+// ── Roadmap Phases 1–4 Endpoints (All Admin Feature-Flag Toggleable) ───────
+// #21 Ticketed VIP Video Mixers + #41 City Ambassador 15% Host Revenue Share
+app.post('/api/video-events/:eventId/buy-ticket', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  const evt = (db.videoEvents || []).find((e) => e.id === req.params.eventId);
+  if (!evt) return res.status(404).json({ error: 'Event not found.' });
+  const cost = Number(evt.ticketTokens || 0);
+  if (cost <= 0) return res.json({ user: sanitizeSelfUser(user), alreadyFree: true });
+  user.purchasedTicketEventIds = user.purchasedTicketEventIds || [];
+  if (user.purchasedTicketEventIds.includes(evt.id)) {
+    return res.json({ user: sanitizeSelfUser(user), alreadyOwned: true });
+  }
+  if ((user.tokenBalance || 0) < cost) {
+    return res.status(402).json({ error: `You need ${cost} Tokens to buy a VIP ticket for "${evt.title}".` });
+  }
+  user.tokenBalance -= cost;
+  user.purchasedTicketEventIds.push(evt.id);
+  evt.ticketsSold = (evt.ticketsSold || 0) + 1;
+  user.billingHistory = user.billingHistory || [];
+  user.billingHistory.unshift({
+    id: `inv-${uuidv4().slice(0, 8)}`,
+    date: new Date().toISOString(),
+    item: `VIP Video Mixer Ticket — ${evt.title} (${cost} Tokens)`,
+    amountCad: 0,
+    tokensUsed: cost,
+    status: 'Paid (Tokens)'
+  });
+  // #41 City Ambassador Host 15% Token Revenue Share
+  if (evt.hostUserId && evt.hostUserId !== user.id) {
+    const hostUser = db.users.find((u) => u.id === evt.hostUserId);
+    if (hostUser?.isCityAmbassador) {
+      const share = Math.max(1, Math.round(cost * 0.15));
+      hostUser.tokenBalance = (hostUser.tokenBalance || 0) + share;
+      hostUser.ambassadorEarnings = (hostUser.ambassadorEarnings || 0) + share;
+    }
+  }
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(user), event: evt });
+});
+
+// #22 Super-Intro Priority Message (20 Tokens)
+app.post('/api/discover/super-intro', authMiddleware, (req, res) => {
+  const { targetUserId, note = '' } = req.body || {};
+  if (!targetUserId || !note.trim()) return res.status(400).json({ error: 'Write a short intro note.' });
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  const target = db.users.find((u) => u.id === targetUserId);
+  if (!target) return res.status(404).json({ error: 'Member not found.' });
+  const cost = 20;
+  if ((me.tokenBalance || 0) < cost) {
+    return res.status(402).json({ error: 'You need 20 Tokens to send a Super-Intro Priority Message.' });
+  }
+  const modCheck = moderateText(note, 'Super-Intro');
+  if (!modCheck.allowed) return res.status(400).json({ error: modCheck.reason });
+  me.tokenBalance -= cost;
+  if (!db.likes.some((l) => l.from === me.id && l.to === target.id)) {
+    db.likes.push({ from: me.id, to: target.id, createdAt: new Date().toISOString() });
+  }
+  db.superIntros = db.superIntros || [];
+  db.superIntros.unshift({
+    id: `si-${uuidv4().slice(0, 8)}`,
+    from: me.id,
+    fromScreenName: me.screenName,
+    to: target.id,
+    note: note.trim().slice(0, 320),
+    createdAt: new Date().toISOString()
+  });
+  me.billingHistory = me.billingHistory || [];
+  me.billingHistory.unshift({
+    id: `inv-${uuidv4().slice(0, 8)}`,
+    date: new Date().toISOString(),
+    item: `Super-Intro Priority Message to @${target.screenName} (20 Tokens)`,
+    amountCad: 0,
+    tokensUsed: cost,
+    status: 'Paid (Tokens)'
+  });
+  saveDb(db);
+  sendPushToUser(target.id, {
+    title: `⚡ Super-Intro from @${me.screenName}!`,
+    body: note.trim().slice(0, 120)
+  });
+  res.json({ user: sanitizeSelfUser(me), ok: true });
+});
+
+// #23 Giftable Memberships & Token Gift Cards
+app.post('/api/billing/gift-cards/buy', authMiddleware, (req, res) => {
+  const { type = 'tokens', amount = 150 } = req.body || {};
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  const cost = type === 'membership-1m' ? 150 : Math.max(50, Number(amount) || 150);
+  if ((me.tokenBalance || 0) < cost) {
+    return res.status(402).json({ error: `You need ${cost} Tokens to create this Gift Card.` });
+  }
+  me.tokenBalance -= cost;
+  const code = `TALKDATE-${uuidv4().slice(0, 6).toUpperCase()}`;
+  const card = {
+    code,
+    type,
+    valueTokens: type === 'membership-1m' ? 0 : cost,
+    months: type === 'membership-1m' ? 1 : 0,
+    createdBy: `@${me.screenName}`,
+    redeemedBy: null,
+    createdAt: new Date().toISOString()
+  };
+  db.giftCards = db.giftCards || [];
+  db.giftCards.unshift(card);
+  saveDb(db);
+  res.status(201).json({ giftCard: card, user: sanitizeSelfUser(me) });
+});
+
+app.post('/api/billing/gift-cards/redeem', authMiddleware, (req, res) => {
+  const code = String(req.body?.code || '').trim().toUpperCase();
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  const card = (db.giftCards || []).find((g) => g.code === code);
+  if (!card) return res.status(404).json({ error: 'Gift card code not found.' });
+  if (card.redeemedBy) return res.status(400).json({ error: 'This gift card has already been redeemed.' });
+  card.redeemedBy = `@${me.screenName}`;
+  card.redeemedAt = new Date().toISOString();
+  if (card.type === 'membership-1m') {
+    const renew = new Date(Date.now() + 30 * 86400000).toISOString();
+    me.subscription = { active: true, plan: '1-Month Gift Pass', priceCad: 0, renewDate: renew };
+  } else {
+    me.tokenBalance = (me.tokenBalance || 0) + Number(card.valueTokens || 150);
+  }
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(me), message: `Gift card ${code} redeemed!` });
+});
+
+// #24 Creator / Influencer Promo Codes
+app.post('/api/admin/promo-codes', authMiddleware, adminMiddleware, (req, res) => {
+  const { code, bonusTokens = 50, maxUses = 200, creatorName = 'Creator' } = req.body || {};
+  const clean = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!clean) return res.status(400).json({ error: 'Promo code is required.' });
+  const db = loadDb();
+  db.promoCodes = db.promoCodes || [];
+  if (db.promoCodes.some((p) => p.code === clean)) {
+    return res.status(409).json({ error: 'Promo code already exists.' });
+  }
+  const promo = {
+    code: clean,
+    bonusTokens: Number(bonusTokens) || 50,
+    maxUses: Number(maxUses) || 200,
+    usedBy: [],
+    active: true,
+    creatorName: String(creatorName || 'Creator').trim(),
+    createdAt: new Date().toISOString()
+  };
+  db.promoCodes.unshift(promo);
+  saveDb(db);
+  res.status(201).json({ promo });
+});
+
+app.post('/api/billing/redeem-promo', authMiddleware, (req, res) => {
+  const clean = String(req.body?.code || '').trim().toUpperCase();
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  const promo = (db.promoCodes || []).find((p) => p.code === clean && p.active);
+  if (!promo) return res.status(404).json({ error: 'Invalid or expired promo code.' });
+  if ((promo.usedBy || []).includes(me.id)) {
+    return res.status(400).json({ error: 'You have already used this promo code.' });
+  }
+  if ((promo.usedBy || []).length >= promo.maxUses) {
+    return res.status(400).json({ error: 'This promo code has reached its redemption limit.' });
+  }
+  promo.usedBy.push(me.id);
+  me.tokenBalance = (me.tokenBalance || 0) + Number(promo.bonusTokens || 50);
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(me), bonusTokens: promo.bonusTokens, message: `Promo code ${clean} applied! +${promo.bonusTokens} Free Tokens added.` });
+});
+
+// #25 Admin Live Broadcast Banner & Push Blast
+app.post('/api/admin/broadcast', authMiddleware, adminMiddleware, (req, res) => {
+  const { message = '', clear = false } = req.body || {};
+  const db = loadDb();
+  if (clear || !message.trim()) {
+    db.activeBroadcast = null;
+  } else {
+    db.activeBroadcast = {
+      id: `bc-${uuidv4().slice(0, 8)}`,
+      message: message.trim().slice(0, 240),
+      by: `@${req.user.screenName}`,
+      createdAt: new Date().toISOString()
+    };
+  }
+  saveDb(db);
+  for (const sockets of clientsByUserId.values()) {
+    for (const sock of sockets) {
+      sendJson(sock, { type: 'admin_broadcast', broadcast: db.activeBroadcast });
+    }
+  }
+  res.json({ activeBroadcast: db.activeBroadcast });
+});
+
+// #28 AI Conversation Wingman (3 custom icebreakers from both 500-word bios & shared hobbies)
+app.get('/api/chat/:partnerId/wingman', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  const partner = db.users.find((u) => u.id === req.params.partnerId);
+  if (!partner) return res.status(404).json({ error: 'Match not found.' });
+  const shared = (me.hobbies || []).filter((h) => (partner.hobbies || []).includes(h));
+  const topHobby = shared[0] || (partner.hobbies || [])[0] || 'weekend adventures';
+  const city = partner.location || 'your city';
+  const suggestions = [
+    `I loved reading your full story! Since we're both into ${topHobby}, what's your all-time favorite memory doing that?`,
+    `Our Compatibility Matrix scored super high — if we grabbed coffee or a drink in ${city} this week, where would you take me first?`,
+    `Quick fun question from your bio: what's one thing you're genuinely excited to experience over the next 6 months?`
+  ];
+  res.json({ suggestions });
+});
+
+// #32 24h "Second-Date Spark" Follow-Up
+app.post('/api/dates/second-date-vote', authMiddleware, (req, res) => {
+  const { partnerId, wantSecondDate = true } = req.body || {};
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  const partner = db.users.find((u) => u.id === partnerId);
+  if (!partner) return res.status(404).json({ error: 'Partner not found.' });
+  db.secondDateVotes = db.secondDateVotes || [];
+  db.secondDateVotes = db.secondDateVotes.filter((v) => !(v.from === me.id && v.to === partner.id));
+  db.secondDateVotes.unshift({
+    from: me.id,
+    to: partner.id,
+    wantSecondDate: Boolean(wantSecondDate),
+    createdAt: new Date().toISOString()
+  });
+  const partnerVote = db.secondDateVotes.find((v) => v.from === partner.id && v.to === me.id);
+  let mutualSecondDate = false;
+  if (wantSecondDate && partnerVote?.wantSecondDate) {
+    mutualSecondDate = true;
+    sendPushToUser(partner.id, {
+      title: `🎉 Second Date Spark with @${me.screenName}!`,
+      body: 'You both voted YES for a Second Date! Open Chat to pick a spot.'
+    });
+  } else if (!wantSecondDate) {
+    const closeMsg = {
+      id: `msg-${uuidv4().slice(0, 8)}`,
+      from: me.id,
+      to: partner.id,
+      text: `Thank you for spending time on our date! I had a lovely time meeting you, though I didn't feel the romantic spark for a second date. Wishing you all the best on TalkDate! ✨`,
+      createdAt: new Date().toISOString()
+    };
+    db.messages.push(closeMsg);
+    sendToUserWs(partner.id, { type: 'chat_message', message: closeMsg });
+  }
+  saveDb(db);
+  res.json({ mutualSecondDate, wantSecondDate: Boolean(wantSecondDate) });
+});
+
+// #35 Two-Factor Authentication (2FA) & Active Session Manager
+app.post('/api/security/2fa', authMiddleware, (req, res) => {
+  const { enabled = true } = req.body || {};
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  me.twoFactorEnabled = Boolean(enabled);
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(me) });
+});
+
+app.post('/api/security/revoke-sessions', authMiddleware, (req, res) => {
+  const sockets = clientsByUserId.get(req.user.id);
+  if (sockets) {
+    for (const s of [...sockets]) {
+      try { s.close(); } catch { /* ignore */ }
+    }
+  }
+  res.json({ ok: true, message: 'All other live WebSocket sessions signed out.' });
+});
+
+// #39 CASL-Compliant Re-Engagement Drip Emails (Admin Trigger)
+app.post('/api/admin/send-drip', authMiddleware, adminMiddleware, async (req, res) => {
+  const { subject = '🔥 Live TalkDate Video Mixer Starting Soon!', body = 'Come join tonight’s live 19+ Video Speed-Dating Event on TalkDate!' } = req.body || {};
+  const db = loadDb();
+  const optedIn = db.users.filter((u) => !u.isAdmin && !u.suspended && u.emailDripOptIn !== false);
+  let sentCount = 0;
+  for (const u of optedIn.slice(0, 50)) {
+    try {
+      await sendTransactionalEmail({
+        to: u.email,
+        subject,
+        html: `<p>Hi @${u.screenName},</p><p>${body}</p><p style="font-size:12px;color:#64748b;">You can opt out anytime in your TalkDate Profile → Email Preferences (CASL compliant).</p>`
+      });
+      sentCount += 1;
+    } catch {
+      // ignore individual email errors
+    }
+  }
+  res.json({ sentCount, totalOptedIn: optedIn.length });
+});
+
+// #41 City Ambassador / Event Host Revenue Share
+app.post('/api/ambassador/apply', authMiddleware, (req, res) => {
+  const { city = '', pitch = '' } = req.body || {};
+  if (!city.trim() || !pitch.trim()) return res.status(400).json({ error: 'City and pitch are required.' });
+  const db = loadDb();
+  db.ambassadorApplications = db.ambassadorApplications || [];
+  const appEntry = {
+    id: `amb-${uuidv4().slice(0, 8)}`,
+    userId: req.user.id,
+    screenName: req.user.screenName,
+    city: city.trim(),
+    pitch: pitch.trim().slice(0, 400),
+    status: 'Pending',
+    createdAt: new Date().toISOString()
+  };
+  db.ambassadorApplications.unshift(appEntry);
+  saveDb(db);
+  res.status(201).json({ application: appEntry });
+});
+
+app.post('/api/admin/ambassador/:id/approve', authMiddleware, adminMiddleware, (req, res) => {
+  const { approved = true } = req.body || {};
+  const db = loadDb();
+  const entry = (db.ambassadorApplications || []).find((a) => a.id === req.params.id);
+  if (!entry) return res.status(404).json({ error: 'Application not found.' });
+  entry.status = approved ? 'Approved' : 'Declined';
+  const target = db.users.find((u) => u.id === entry.userId);
+  if (target) target.isCityAmbassador = Boolean(approved);
+  saveDb(db);
+  res.json({ application: entry });
 });
 
 // ── Production WebRTC TURN/STUN ICE Servers ────────────────────────────────
@@ -1218,6 +1580,10 @@ app.put('/api/profile', authMiddleware, (req, res) => {
     'matrix',
     'matrixWeights',
     'paused',
+    'valuesCard',
+    'freeTonight',
+    'travelCity',
+    'emailDripOptIn',
     'photos'
   ];
   if (updates.screenName) {
@@ -1255,11 +1621,22 @@ app.get('/api/discover', authMiddleware, (req, res) => {
     dealbreakerNonSmoker = '',
     dealbreakerVerified = '',
     dealbreakerSameGoal = '',
-    dealbreakerWantsKids = ''
+    dealbreakerWantsKids = '',
+    freeTonightOnly = '',
+    maxDistanceKm = '',
+    travelCity = ''
   } = req.query;
 
   const myLikes = new Set(db.likes.filter((l) => l.from === viewer.id).map((l) => l.to));
   const likedMe = new Set(db.likes.filter((l) => l.to === viewer.id).map((l) => l.from));
+  const incomingSuperIntros = new Map();
+  for (const si of db.superIntros || []) {
+    if (si.to === viewer.id && !incomingSuperIntros.has(si.from)) {
+      incomingSuperIntros.set(si.from, si);
+    }
+  }
+  const effectiveViewer = travelCity ? { ...viewer, travelCity } : viewer;
+  const maxKm = Number(maxDistanceKm || 0);
 
   const nowMs = Date.now();
   const results = db.users
@@ -1275,14 +1652,22 @@ app.get('/api/discover', authMiddleware, (req, res) => {
       if (dealbreakerVerified === 'true' && !u.selfieVerified) return false;
       if (dealbreakerSameGoal === 'true' && viewer.lifestyle?.relationshipGoal && u.lifestyle?.relationshipGoal !== viewer.lifestyle.relationshipGoal) return false;
       if (dealbreakerWantsKids === 'true' && !['Want Someday', 'Have & Want More', 'Open to Either'].includes(u.lifestyle?.kids || '')) return false;
+      if (freeTonightOnly === 'true' && !u.freeTonight) return false;
+      if (maxKm > 0) {
+        const km = estimateDistanceKm(effectiveViewer.travelCity || effectiveViewer.location, u.location);
+        if (km !== null && km > maxKm) return false;
+      }
       return true;
     })
     .map((candidate) => {
-      const matchPotential = calculateMatchPotential(viewer, candidate);
+      const matchPotential = calculateMatchPotential(effectiveViewer, candidate);
       const isBoosted = Boolean(candidate.boostedUntil && new Date(candidate.boostedUntil).getTime() > nowMs);
+      const distanceKm = estimateDistanceKm(effectiveViewer.travelCity || effectiveViewer.location, candidate.location);
       return {
         ...sanitizePublicUser(candidate),
         isBoosted,
+        distanceKm,
+        superIntro: incomingSuperIntros.get(candidate.id) || null,
         matchPotential,
         likedByMe: myLikes.has(candidate.id),
         isMutualMatch: myLikes.has(candidate.id) && likedMe.has(candidate.id)
@@ -1290,6 +1675,7 @@ app.get('/api/discover', authMiddleware, (req, res) => {
     })
     .filter((c) => c.matchPotential.overall >= Number(minMatch || 0))
     .sort((a, b) => {
+      if (Boolean(a.superIntro) !== Boolean(b.superIntro)) return a.superIntro ? -1 : 1;
       if (a.isBoosted !== b.isBoosted) return a.isBoosted ? -1 : 1;
       return b.matchPotential.overall - a.matchPotential.overall;
     });
@@ -1398,7 +1784,7 @@ app.post('/api/messages/:otherUserId', authMiddleware, (req, res) => {
     });
   }
 
-  const { text = '', emojiId = null } = req.body || {};
+  const { text = '', emojiId = null, mediaUrl = '', mediaType = '' } = req.body || {};
   const otherId = req.params.otherUserId;
 
   let resolvedEmoji = null;
@@ -1422,8 +1808,8 @@ app.post('/api/messages/:otherUserId', authMiddleware, (req, res) => {
     }
   }
 
-  if (!text.trim() && !resolvedEmoji) {
-    return res.status(400).json({ error: 'Message text or emoji is required.' });
+  if (!text.trim() && !resolvedEmoji && !mediaUrl) {
+    return res.status(400).json({ error: 'Message text, emoji, or voice/video clip is required.' });
   }
 
   const modCheck = moderateText(text, 'Chat');
@@ -1446,6 +1832,8 @@ app.post('/api/messages/:otherUserId', authMiddleware, (req, res) => {
     to: otherId,
     text: text.trim(),
     emoji: resolvedEmoji,
+    mediaUrl: mediaUrl ? String(mediaUrl).slice(0, 4_500_000) : '',
+    mediaType: mediaType === 'audio' || mediaType === 'video' ? mediaType : '',
     createdAt: new Date().toISOString()
   };
 
@@ -1641,6 +2029,12 @@ app.post('/api/video-dates/questionnaire', authMiddleware, (req, res) => {
   if (existingIdx >= 0) db.videoQuestionnaires[existingIdx] = entry;
   else db.videoQuestionnaires.unshift(entry);
 
+  // #31 AI Video Date "Green Flag" Trust Score calculation
+  const partnerFeedback = db.videoQuestionnaires.filter((q) => q.partnerId === partner.id);
+  const posCount = partnerFeedback.filter((q) => q.respectful === 'Yes' && Number(q.chemistryRating || 5) >= 4).length;
+  partner.greenFlagScore = partnerFeedback.length > 0 ? Math.round((posCount / partnerFeedback.length) * 100) : 100;
+  partner.topRatedVideoDater = partnerFeedback.length >= 1 && partner.greenFlagScore >= 85;
+
   // Check if partner ALSO submitted wantToConnect: true for this room
   const partnerEntry = db.videoQuestionnaires.find(
     (q) => q.roomId === roomId && q.userId === partnerId && q.partnerId === me.id
@@ -1817,7 +2211,10 @@ app.post('/api/video-events', authMiddleware, (req, res) => {
     startsAt,
     endsAt,
     isGroupLounge = false,
-    vipCode = ''
+    vipCode = '',
+    ticketTokens = 0,
+    maxCapacity = 50,
+    isDoubleDate = false
   } = req.body || {};
 
   if (!title?.trim()) return res.status(400).json({ error: 'Event title is required.' });
@@ -1853,11 +2250,16 @@ app.post('/api/video-events', authMiddleware, (req, res) => {
     startsAt: new Date(startMs).toISOString(),
     endsAt: new Date(endMs).toISOString(),
     host: `@${req.user.screenName}`,
+    hostUserId: req.user.id,
     locationScope,
     ageRange,
     roundSeconds: Number(roundSeconds) || 300,
     isGroupLounge: Boolean(isGroupLounge),
+    isDoubleDate: Boolean(isDoubleDate),
     vipCode: String(vipCode || '').trim().slice(0, 32),
+    ticketTokens: Math.max(0, Number(ticketTokens) || 0),
+    maxCapacity: Math.max(2, Number(maxCapacity) || 50),
+    ticketsSold: 0,
     attendeeSeed: 1,
     aiMonitored: true,
     tags: ['Community Hosted', 'AI Monitored', locationScope],
@@ -2010,6 +2412,9 @@ app.get('/api/admin/overview', authMiddleware, adminMiddleware, (_req, res) => {
     events: eventsWithStatus,
     featureFlags: db.featureFlags || DEFAULT_FEATURE_FLAGS,
     featureFlagCatalog: FEATURE_FLAG_CATALOG,
+    promoCodes: db.promoCodes || [],
+    ambassadorApplications: db.ambassadorApplications || [],
+    activeBroadcast: db.activeBroadcast || null,
     flaggedMessages: (db.flaggedMessages || []).slice(0, 60),
     issues: (db.issues || []).slice(0, 50),
     disputes: (db.disputes || []).slice(0, 50),
@@ -2841,7 +3246,9 @@ wss.on('connection', (ws) => {
       data.type === 'webrtc_ice' ||
       data.type === 'video_frame' ||
       data.type === 'audio_chunk' ||
-      data.type === 'request_relay'
+      data.type === 'request_relay' ||
+      data.type === 'video_sync_prompt' ||
+      data.type === 'video_caption'
     ) {
       const room = activeRooms.get(data.roomId || ws.currentRoomId);
       if (!room) return;

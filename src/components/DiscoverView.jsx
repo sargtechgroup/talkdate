@@ -90,6 +90,20 @@ function ProfileCard({ profile, flags, onLike, onOpenStory, onOpenChat }) {
             {flags?.activeResponseBadges && (
               <span className="badge badge-purple">⚡ Active</span>
             )}
+            {flags?.freeTonightToggle && profile.freeTonight && (
+              <span className="badge badge-emerald">🟢 Free Tonight</span>
+            )}
+            {flags?.greenFlagTrustScore && (profile.topRatedVideoDater || profile.greenFlagScore >= 85) && (
+              <span className="badge badge-gold">🌟 Top-Rated Video Dater</span>
+            )}
+            {flags?.locationRadiusPassport && profile.distanceKm != null && (
+              <span className="badge badge-purple">📍 ~{profile.distanceKm} km</span>
+            )}
+          </div>
+        )}
+        {flags?.superIntroMessages && profile.superIntro && (
+          <div style={{ margin: '0 14px 8px', padding: '8px 10px', borderRadius: 10, background: '#fef3c7', border: '1px solid #fde68a', fontSize: '0.78rem', color: '#92400e' }}>
+            <strong>⚡ Super-Intro Note:</strong> &ldquo;{profile.superIntro.note}&rdquo;
           </div>
         )}
       </div>
@@ -235,8 +249,27 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
     dealbreakerNonSmoker: false,
     dealbreakerVerified: false,
     dealbreakerSameGoal: false,
-    dealbreakerWantsKids: false
+    dealbreakerWantsKids: false,
+    freeTonightOnly: false,
+    maxDistanceKm: '',
+    travelCity: ''
   });
+
+  async function handleSuperIntro(profile) {
+    const note = window.prompt(`Send a priority Super-Intro note to @${profile.screenName} (20 Tokens):`);
+    if (!note || !note.trim()) return;
+    try {
+      const res = await apiRequest('/api/discover/super-intro', {
+        method: 'POST',
+        body: JSON.stringify({ targetUserId: profile.id, note })
+      });
+      onUserUpdate?.(res.user);
+      showToast(`⚡ Super-Intro sent to @${profile.screenName}!`);
+      loadProfiles();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
 
   async function loadAdmirers() {
     try {
@@ -374,6 +407,33 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
                 </div>
               </button>
             ))}
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
+              {flags.locationRadiusPassport && (
+                <>
+                  <select
+                    style={{ width: 'auto' }}
+                    value={filters.maxDistanceKm}
+                    onChange={(e) => setFilters({ ...filters, maxDistanceKm: e.target.value })}
+                  >
+                    <option value="">Distance: All Canada</option>
+                    <option value="25">Within 25 km</option>
+                    <option value="50">Within 50 km</option>
+                    <option value="100">Within 100 km</option>
+                    <option value="500">Within 500 km</option>
+                  </select>
+                  <select
+                    style={{ width: 'auto' }}
+                    value={filters.travelCity}
+                    onChange={(e) => setFilters({ ...filters, travelCity: e.target.value })}
+                  >
+                    <option value="">✈️ Travel Passport: My City</option>
+                    {(config?.canadianCities || []).map((c) => (
+                      <option key={c} value={c}>✈️ Passport: {c}</option>
+                    ))}
+                  </select>
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -465,6 +525,33 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
                 )}
               </div>
             ))}
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
+              {flags.locationRadiusPassport && (
+                <>
+                  <select
+                    style={{ width: 'auto' }}
+                    value={filters.maxDistanceKm}
+                    onChange={(e) => setFilters({ ...filters, maxDistanceKm: e.target.value })}
+                  >
+                    <option value="">Distance: All Canada</option>
+                    <option value="25">Within 25 km</option>
+                    <option value="50">Within 50 km</option>
+                    <option value="100">Within 100 km</option>
+                    <option value="500">Within 500 km</option>
+                  </select>
+                  <select
+                    style={{ width: 'auto' }}
+                    value={filters.travelCity}
+                    onChange={(e) => setFilters({ ...filters, travelCity: e.target.value })}
+                  >
+                    <option value="">✈️ Travel Passport: My City</option>
+                    {(config?.canadianCities || []).map((c) => (
+                      <option key={c} value={c}>✈️ Passport: {c}</option>
+                    ))}
+                  </select>
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -534,7 +621,8 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
               { key: 'dealbreakerNonSmoker', label: '🚭 Non-Smoker Only' },
               { key: 'dealbreakerVerified', label: '✓ Verified Real Only' },
               { key: 'dealbreakerSameGoal', label: '💍 Same Relationship Goal' },
-              { key: 'dealbreakerWantsKids', label: '👶 Open to Kids' }
+              { key: 'dealbreakerWantsKids', label: '👶 Open to Kids' },
+              ...(flags.freeTonightToggle ? [{ key: 'freeTonightOnly', label: '🟢 Free Tonight (Video)' }] : [])
             ].map((db) => (
               <button
                 key={db.key}
@@ -608,6 +696,33 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
                 <p style={{ marginTop: 6, color: 'var(--text-muted)' }}>&ldquo;{st.quote}&rdquo;</p>
               </div>
             ))}
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
+              {flags.locationRadiusPassport && (
+                <>
+                  <select
+                    style={{ width: 'auto' }}
+                    value={filters.maxDistanceKm}
+                    onChange={(e) => setFilters({ ...filters, maxDistanceKm: e.target.value })}
+                  >
+                    <option value="">Distance: All Canada</option>
+                    <option value="25">Within 25 km</option>
+                    <option value="50">Within 50 km</option>
+                    <option value="100">Within 100 km</option>
+                    <option value="500">Within 500 km</option>
+                  </select>
+                  <select
+                    style={{ width: 'auto' }}
+                    value={filters.travelCity}
+                    onChange={(e) => setFilters({ ...filters, travelCity: e.target.value })}
+                  >
+                    <option value="">✈️ Travel Passport: My City</option>
+                    {(config?.canadianCities || []).map((c) => (
+                      <option key={c} value={c}>✈️ Passport: {c}</option>
+                    ))}
+                  </select>
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -682,6 +797,18 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
                   <Heart size={16} /> Like @{selectedProfile.screenName}
                 </button>
               )}
+              {flags.superIntroMessages && !selectedProfile.likedByMe && (
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  onClick={() => {
+                    handleSuperIntro(selectedProfile);
+                    setSelectedProfile(null);
+                  }}
+                >
+                  ⚡ Super-Intro (20 🪙)
+                </button>
+              )}
               <button
                 className="btn btn-secondary"
                 style={{ color: '#be123c', borderColor: '#fecdd3' }}
@@ -689,6 +816,33 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
               >
                 <Ban size={15} /> Block User
               </button>
+            </div>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
+              {flags.locationRadiusPassport && (
+                <>
+                  <select
+                    style={{ width: 'auto' }}
+                    value={filters.maxDistanceKm}
+                    onChange={(e) => setFilters({ ...filters, maxDistanceKm: e.target.value })}
+                  >
+                    <option value="">Distance: All Canada</option>
+                    <option value="25">Within 25 km</option>
+                    <option value="50">Within 50 km</option>
+                    <option value="100">Within 100 km</option>
+                    <option value="500">Within 500 km</option>
+                  </select>
+                  <select
+                    style={{ width: 'auto' }}
+                    value={filters.travelCity}
+                    onChange={(e) => setFilters({ ...filters, travelCity: e.target.value })}
+                  >
+                    <option value="">✈️ Travel Passport: My City</option>
+                    {(config?.canadianCities || []).map((c) => (
+                      <option key={c} value={c}>✈️ Passport: {c}</option>
+                    ))}
+                  </select>
+                </>
+              )}
             </div>
           </div>
         </div>

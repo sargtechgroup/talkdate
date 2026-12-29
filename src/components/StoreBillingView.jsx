@@ -6,6 +6,10 @@ import { attemptNativeStorePurchase, isNativeStoreBilling } from '../iap.js';
 export default function StoreBillingView({ user, config, onUserUpdate, showToast }) {
   const [busyId, setBusyId] = useState(null);
   const [selectedReceipt, setSelectedReceipt] = useState(null);
+  const [promoCodeInput, setPromoCodeInput] = useState('');
+  const [giftCodeInput, setGiftCodeInput] = useState('');
+  const [createdGiftCode, setCreatedGiftCode] = useState('');
+  const flags = config?.featureFlags || {};
   const ownedPacks = new Set(user.ownedEmojiPacks || []);
   const subActive = Boolean(user.subscription?.active);
   const tokenBalance = user.tokenBalance ?? 0;
@@ -36,6 +40,53 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
   function copyReferralLink() {
     navigator.clipboard?.writeText(referralUrl).catch(() => {});
     showToast(`Copied invite link! Share code ${user.referralCode} for +50 Free Tokens each.`);
+  }
+
+  async function handleRedeemPromo(e) {
+    e.preventDefault();
+    if (!promoCodeInput.trim()) return;
+    try {
+      const res = await apiRequest('/api/billing/redeem-promo', {
+        method: 'POST',
+        body: JSON.stringify({ code: promoCodeInput })
+      });
+      onUserUpdate(res.user);
+      setPromoCodeInput('');
+      showToast(res.message);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleBuyGiftCard(type) {
+    try {
+      const res = await apiRequest('/api/billing/gift-cards/buy', {
+        method: 'POST',
+        body: JSON.stringify({ type, amount: 150 })
+      });
+      onUserUpdate(res.user);
+      setCreatedGiftCode(res.giftCard.code);
+      navigator.clipboard?.writeText(res.giftCard.code).catch(() => {});
+      showToast(`🎁 Created Gift Card ${res.giftCard.code} (copied to clipboard)!`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleRedeemGiftCard(e) {
+    e.preventDefault();
+    if (!giftCodeInput.trim()) return;
+    try {
+      const res = await apiRequest('/api/billing/gift-cards/redeem', {
+        method: 'POST',
+        body: JSON.stringify({ code: giftCodeInput })
+      });
+      onUserUpdate(res.user);
+      setGiftCodeInput('');
+      showToast(`🎁 ${res.message}`);
+    } catch (err) {
+      showToast(err.message);
+    }
   }
 
   async function handleBuyTokens(bundle) {
@@ -262,6 +313,57 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
           </button>
         </div>
       </div>
+
+      {/* #23 Giftable Memberships & Token Gift Cards + #24 Creator Promo Codes */}
+      {(flags.giftCards || flags.promoCodes) && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 16 }}>
+          {flags.promoCodes && (
+            <form className="card" onSubmit={handleRedeemPromo} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <span className="badge badge-purple" style={{ width: 'fit-content' }}>🎟️ CREATOR / PROMO CODE</span>
+              <h4 style={{ fontSize: '1.1rem' }}>Redeem a Promo Code</h4>
+              <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                Have an influencer or launch code (try <strong>TALKDATE50</strong>)? Enter it below for instant Bonus Tokens.
+              </p>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  placeholder="Enter code (e.g. TALKDATE50)"
+                  value={promoCodeInput}
+                  onChange={(e) => setPromoCodeInput(e.target.value)}
+                />
+                <button type="submit" className="btn btn-primary btn-sm">Apply</button>
+              </div>
+            </form>
+          )}
+
+          {flags.giftCards && (
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <span className="badge badge-gold" style={{ width: 'fit-content' }}>🎁 GIFT CARDS (MEMBERSHIP / TOKENS)</span>
+              <h4 style={{ fontSize: '1.1rem' }}>Buy or Redeem a TalkDate Gift Card</h4>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-gold btn-sm" onClick={() => handleBuyGiftCard('membership-1m')}>
+                  Buy 1-Mo Gift Pass (150 🪙)
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleBuyGiftCard('tokens')}>
+                  Buy 150-Token Gift Card
+                </button>
+              </div>
+              {createdGiftCode && (
+                <div className="soft-panel" style={{ fontSize: '0.82rem', color: '#059669', fontWeight: 700 }}>
+                  Your Gift Code: <code>{createdGiftCode}</code> (share with a friend!)
+                </div>
+              )}
+              <form onSubmit={handleRedeemGiftCard} style={{ display: 'flex', gap: 8 }}>
+                <input
+                  placeholder="Redeem TALKDATE-XXXXXX"
+                  value={giftCodeInput}
+                  onChange={(e) => setGiftCodeInput(e.target.value)}
+                />
+                <button type="submit" className="btn btn-primary btn-sm">Redeem</button>
+              </form>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 1 / 3 / 6 / 12-Month Membership Plans */}
       <div>

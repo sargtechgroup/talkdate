@@ -1,4 +1,23 @@
-import { MATRIX_DIMENSIONS } from './data.js';
+import { MATRIX_DIMENSIONS, CANADIAN_CITY_COORDS } from './data.js';
+
+export function estimateDistanceKm(locA = '', locB = '') {
+  const keyA = String(locA).split(',')[0].trim().toLowerCase();
+  const keyB = String(locB).split(',')[0].trim().toLowerCase();
+  if (!keyA || !keyB) return null;
+  if (keyA === keyB) return 5;
+  const cA = CANADIAN_CITY_COORDS[keyA];
+  const cB = CANADIAN_CITY_COORDS[keyB];
+  if (!cA || !cB) return null;
+  const R = 6371;
+  const dLat = ((cB.lat - cA.lat) * Math.PI) / 180;
+  const dLon = ((cB.lon - cA.lon) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((cA.lat * Math.PI) / 180) *
+      Math.cos((cB.lat * Math.PI) / 180) *
+      Math.sin(dLon / 2) ** 2;
+  return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
 
 export function countWords(text = '') {
   return text
@@ -80,14 +99,24 @@ export function calculateMatchPotential(viewer, candidate) {
   }
   const lifestyleScore = Math.round((lifeEarned / (lifeTotal || 1)) * 100);
 
-  // 4. Demographics & Preference Fit (20%)
+  // 4. Demographics, Values Deep-Dive & Preference Fit (20%)
   let demoScore = 40;
-  const sameCity = getCity(viewer.location) === getCity(candidate.location) && getCity(viewer.location) !== '';
+  const viewerLoc = viewer.travelCity || viewer.location;
+  const sameCity = getCity(viewerLoc) === getCity(candidate.location) && getCity(viewerLoc) !== '';
   const sameProvince =
-    getProvince(viewer.location) === getProvince(candidate.location) && getProvince(viewer.location) !== '';
+    getProvince(viewerLoc) === getProvince(candidate.location) && getProvince(viewerLoc) !== '';
   if (sameCity) demoScore += 30;
   else if (sameProvince) demoScore += 18;
   else demoScore += 8;
+
+  // Values & Life Goals bonus (#36)
+  const vVal = viewer.valuesCard || {};
+  const cVal = candidate.valuesCard || {};
+  let valuesBonus = 0;
+  for (const k of ['spirituality', 'relocation', 'finances', 'pets']) {
+    if (vVal[k] && cVal[k] && vVal[k] === cVal[k]) valuesBonus += 3;
+  }
+  demoScore += Math.min(12, valuesBonus);
 
   const vMin = Number(viewer.agePrefMin ?? 18);
   const vMax = Number(viewer.agePrefMax ?? 99);

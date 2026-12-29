@@ -300,6 +300,67 @@ export default function VideoDatingView({
   const [blindMode, setBlindMode] = useState(false);
   const [newEventVipCode, setNewEventVipCode] = useState('');
   const [newEventGroupMode, setNewEventGroupMode] = useState(false);
+  const [newEventTicketTokens, setNewEventTicketTokens] = useState(0);
+  const [newEventDoubleDate, setNewEventDoubleDate] = useState(false);
+  const [autoRotate, setAutoRotate] = useState(true);
+  const [syncPrompt, setSyncPrompt] = useState(null);
+  const [captionsOn, setCaptionsOn] = useState(false);
+  const [liveCaptionText, setLiveCaptionText] = useState('');
+  const speechRecRef = useRef(null);
+
+  function toggleLiveCaptions() {
+    if (captionsOn) {
+      try { speechRecRef.current?.stop(); } catch { /* ignore */ }
+      speechRecRef.current = null;
+      setCaptionsOn(false);
+      setLiveCaptionText('');
+      return;
+    }
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      showToast('Live Closed Captions require Chrome, Edge, or Safari speech support.');
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.onresult = (ev) => {
+      const last = ev.results[ev.results.length - 1];
+      const transcript = last?.[0]?.transcript || '';
+      if (transcript) {
+        setLiveCaptionText(`You: ${transcript}`);
+        if (roomIdRef.current) {
+          sendWs({ type: 'video_caption', roomId: roomIdRef.current, from: `@${user.screenName}`, text: transcript });
+        }
+      }
+    };
+    rec.start();
+    speechRecRef.current = rec;
+    setCaptionsOn(true);
+    showToast('💬 Live Closed Captions enabled!');
+  }
+
+  function sendSyncPromptToRoom() {
+    const list = config?.syncVideoPrompts || [
+      { id: 'sp-1', type: 'Trivia', title: '🇨🇦 Road Trip', prompt: 'Free flight anywhere in Canada this weekend — where are we going?' }
+    ];
+    const next = list[Math.floor(Math.random() * list.length)];
+    setSyncPrompt(next);
+    if (roomIdRef.current) {
+      sendWs({ type: 'video_sync_prompt', roomId: roomIdRef.current, prompt: next });
+    }
+  }
+
+  async function handleBuyTicket(evt) {
+    try {
+      await apiRequest(`/api/video-events/${evt.id}/buy-ticket`, { method: 'POST' });
+      showToast(`🎟️ VIP Ticket unlocked for "${evt.title}"!`);
+      loadEvents();
+      enterEvent(evt);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
   const flags = config?.featureFlags || {};
   const videoChatEndRef = useRef(null);
 
@@ -814,6 +875,16 @@ export default function VideoDatingView({
         return;
       }
 
+      if (msg.type === 'video_sync_prompt' && msg.prompt) {
+        setSyncPrompt(msg.prompt);
+        return;
+      }
+
+      if (msg.type === 'video_caption' && msg.text) {
+        setLiveCaptionText(`${msg.from || 'Partner'}: ${msg.text}`);
+        return;
+      }
+
       if (msg.type === 'video_frame') {
         if (msg.frame) {
           // Direct DOM update avoids re-rendering React on every video frame (eliminates lag/freezes)
@@ -1103,14 +1174,18 @@ export default function VideoDatingView({
           endsAt: new Date(newEventEnd).toISOString(),
           roundSeconds: 300,
           isGroupLounge: Boolean(newEventGroupMode),
-          vipCode: newEventVipCode.trim()
+          isDoubleDate: Boolean(newEventDoubleDate),
+          vipCode: newEventVipCode.trim(),
+          ticketTokens: Number(newEventTicketTokens) || 0
         })
       });
       setShowHostModal(false);
       setNewEventTitle('');
       setNewEventSubtitle('');
       setNewEventGroupMode(false);
+      setNewEventDoubleDate(false);
       setNewEventVipCode('');
+      setNewEventTicketTokens(0);
       loadEvents();
       showToast('AI-Verified Video Dating Event scheduled!');
     } catch (err) {
@@ -1266,6 +1341,39 @@ export default function VideoDatingView({
         )}
 
         {/* Video Stage */}
+        {(syncPrompt && flags.watchListenTogether) && (
+          <div className="soft-panel" style={{ background: '#f5f3ff', borderColor: '#ddd6fe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <div style={{ fontSize: '0.84rem' }}>
+              <strong style={{ color: '#6d28d9' }}>{syncPrompt.title} ({syncPrompt.type}):</strong> {syncPrompt.prompt}
+            </div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={sendSyncPromptToRoom}>Next Prompt</button>
+          </div>
+        )}
+        {flags.videoLiveCaptions && liveCaptionText && (
+          <div style={{ background: 'rgba(15,23,42,0.88)', color: '#fff', padding: '8px 14px', borderRadius: 12, fontSize: '0.86rem', textAlign: 'center' }}>
+            💬 {liveCaptionText}
+          </div>
+        )}
+        {roomState === 'connected' && (flags.watchListenTogether || flags.videoLiveCaptions || flags.autoRotationQueue) && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            {flags.watchListenTogether && (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={sendSyncPromptToRoom}>
+                🎵 Watch / Prompt Together
+              </button>
+            )}
+            {flags.videoLiveCaptions && (
+              <button type="button" className={`btn btn-sm ${captionsOn ? 'btn-primary' : 'btn-secondary'}`} onClick={toggleLiveCaptions}>
+                💬 {captionsOn ? 'Captions ON' : 'Live Captions'}
+              </button>
+            )}
+            {flags.autoRotationQueue && (
+              <label style={{ fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                <input type="checkbox" checked={autoRotate} onChange={(e) => setAutoRotate(e.target.checked)} />
+                🔄 Auto-Rotate Next Round
+              </label>
+            )}
+          </div>
+        )}
         <div className="video-stage">
           {floatingReactions.map((r) => (
             <div key={r.id} className="floating-reaction" style={{ left: `${r.left}%` }}>
@@ -1906,6 +2014,12 @@ export default function VideoDatingView({
                 {evt.vipCode && flags.vipPrivateHostRooms && (
                   <span className="badge badge-gold">👑 VIP Private</span>
                 )}
+                {evt.isDoubleDate && flags.doubleDateMixer && (
+                  <span className="badge badge-rose">👯 Double-Date (2+2)</span>
+                )}
+                {evt.ticketTokens > 0 && flags.ticketedVipMixers && (
+                  <span className="badge badge-gold">🎟️ {evt.ticketTokens} 🪙 VIP Ticket</span>
+                )}
                 {isLive && (
                   <span style={{ fontSize: '0.8rem', color: 'var(--emerald)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>
                     <Users size={13} /> {evt.liveOnline} online
@@ -1938,10 +2052,18 @@ export default function VideoDatingView({
                 className={`btn ${isLive ? 'btn-primary' : 'btn-secondary'}`}
                 style={{ marginTop: 'auto' }}
                 disabled={!isLive}
-                onClick={() => enterEvent(evt)}
+                onClick={() => {
+                  const needsTicket = flags.ticketedVipMixers && evt.ticketTokens > 0 && !(user.purchasedTicketEventIds || []).includes(evt.id);
+                  if (needsTicket) handleBuyTicket(evt);
+                  else enterEvent(evt);
+                }}
               >
                 <Video size={16} />{' '}
-                {isLive ? 'Join Face-to-Face Video Room' : isUpcoming ? countdown : 'Event Closed'}
+                {isLive
+                  ? (flags.ticketedVipMixers && evt.ticketTokens > 0 && !(user.purchasedTicketEventIds || []).includes(evt.id)
+                      ? `Buy VIP Ticket (${evt.ticketTokens} 🪙) & Join`
+                      : 'Join Face-to-Face Video Room')
+                  : isUpcoming ? countdown : 'Event Closed'}
               </button>
             </div>
           );
@@ -2030,6 +2152,29 @@ export default function VideoDatingView({
                     onChange={(e) => setNewEventVipCode(e.target.value)}
                   />
                 </div>
+              )}
+              {flags.ticketedVipMixers && (
+                <div className="field">
+                  <label>🎟️ VIP Ticket Price in Tokens (0 = Free for Members; Ambassadors earn 15%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={500}
+                    value={newEventTicketTokens}
+                    onChange={(e) => setNewEventTicketTokens(Number(e.target.value))}
+                  />
+                </div>
+              )}
+              {flags.doubleDateMixer && (
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.86rem', fontWeight: 600, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={newEventDoubleDate}
+                    onChange={(e) => setNewEventDoubleDate(e.target.checked)}
+                    style={{ width: 16, height: 16 }}
+                  />
+                  👯 Double-Date Video Mixer (2 Friends + 2 Friends)
+                </label>
               )}
               <div style={{ display: 'flex', gap: 10 }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setShowHostModal(false)}>

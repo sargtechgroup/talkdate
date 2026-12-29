@@ -31,6 +31,11 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
   const [grantPlanId, setGrantPlanId] = useState('');
   const [dossier, setDossier] = useState(null);
   const [loadingDossier, setLoadingDossier] = useState(false);
+  const [broadcastInput, setBroadcastInput] = useState('');
+  const [newPromoCode, setNewPromoCode] = useState('');
+  const [newPromoTokens, setNewPromoTokens] = useState(50);
+  const [newPromoCreator, setNewPromoCreator] = useState('');
+  const [dripSubject, setDripSubject] = useState('🔥 Tonight’s Live TalkDate Video Mixer!');
 
   // Invisible Admin Stealth Monitoring state (Zero notice, NOT in user list)
   const [liveRooms, setLiveRooms] = useState([]);
@@ -85,6 +90,62 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
     try {
       await apiRequest(`/api/admin/video-recordings/${recordingId}`, { method: 'DELETE' });
       showToast('Temporary 7-day review video purged.');
+      loadOverview();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleSendBroadcast(clear = false) {
+    try {
+      await apiRequest('/api/admin/broadcast', {
+        method: 'POST',
+        body: JSON.stringify({ message: broadcastInput, clear })
+      });
+      if (!clear) setBroadcastInput('');
+      showToast(clear ? 'Broadcast banner cleared.' : '📢 Live Broadcast sent to all online users!');
+      loadOverview();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleCreatePromo(e) {
+    e.preventDefault();
+    if (!newPromoCode.trim()) return;
+    try {
+      await apiRequest('/api/admin/promo-codes', {
+        method: 'POST',
+        body: JSON.stringify({ code: newPromoCode, bonusTokens: newPromoTokens, creatorName: newPromoCreator || 'Creator' })
+      });
+      setNewPromoCode('');
+      setNewPromoCreator('');
+      showToast('🎟️ Creator Promo Code created!');
+      loadOverview();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleSendDripEmail() {
+    try {
+      const res = await apiRequest('/api/admin/send-drip', {
+        method: 'POST',
+        body: JSON.stringify({ subject: dripSubject })
+      });
+      showToast(`📧 CASL Drip Email sent to ${res.sentCount} opted-in members!`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleApproveAmbassador(id, approved) {
+    try {
+      await apiRequest(`/api/admin/ambassador/${id}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({ approved })
+      });
+      showToast(approved ? '🏙️ City Ambassador approved (15% host rev-share active)!' : 'Application declined.');
       loadOverview();
     } catch (err) {
       showToast(err.message);
@@ -334,6 +395,9 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
     events = [],
     featureFlags = {},
     featureFlagCatalog = [],
+    promoCodes = [],
+    ambassadorApplications = [],
+    activeBroadcast = null,
     flaggedMessages = [],
     issues = [],
     disputes = [],
@@ -398,8 +462,8 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
       {/* Sub-Navigation Tabs */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {[
-          { id: 'flags', label: `Feature Flags (${Object.values(featureFlags).filter(Boolean).length}/20)`, icon: Sliders },
-          { id: 'profits', label: 'Profits & Analytics', icon: DollarSign },
+          { id: 'flags', label: `Feature Flags (${Object.values(featureFlags).filter(Boolean).length}/${featureFlagCatalog.length || 42})`, icon: Sliders },
+          { id: 'profits', label: 'Profits & Growth Tools', icon: DollarSign },
           { id: 'members', label: `Members & Grants (${members.length})`, icon: Users },
           { id: 'rooms', label: `Rooms & 7-Day Video (${videoRecordings.length})`, icon: Video },
           { id: 'moderation', label: `Bad Messages & IP Bans (${flaggedMessages.length})`, icon: ShieldAlert },
@@ -475,9 +539,74 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
         </div>
       )}
 
-      {/* 1. PROFITS & ANALYTICS */}
+      {/* 1. PROFITS, ANALYTICS & GROWTH TOOLS */}
       {section === 'profits' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          {/* #25 Live Broadcast + #24 Creator Promo Codes + #39 CASL Drip + #41 Ambassadors */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <strong>📢 Live Broadcast Banner (All Online Users)</strong>
+              {activeBroadcast && (
+                <div className="soft-panel" style={{ fontSize: '0.8rem', color: '#be123c' }}>
+                  Active: &ldquo;{activeBroadcast.message}&rdquo;
+                </div>
+              )}
+              <input
+                placeholder="e.g. 🔥 Dog Lovers Video Mixer starts in 10 mins!"
+                value={broadcastInput}
+                onChange={(e) => setBroadcastInput(e.target.value)}
+              />
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => handleSendBroadcast(false)}>
+                  Push Live Banner
+                </button>
+                {activeBroadcast && (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleSendBroadcast(true)}>
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <form className="card" onSubmit={handleCreatePromo} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <strong>🎟️ Creator / Influencer Promo Codes ({promoCodes.length})</strong>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input placeholder="CODE (e.g. TORONTO50)" value={newPromoCode} onChange={(e) => setNewPromoCode(e.target.value)} />
+                <input type="number" style={{ width: 80 }} value={newPromoTokens} onChange={(e) => setNewPromoTokens(Number(e.target.value))} />
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input placeholder="Creator Name" value={newPromoCreator} onChange={(e) => setNewPromoCreator(e.target.value)} />
+                <button type="submit" className="btn btn-gold btn-sm">Create</button>
+              </div>
+              <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                {promoCodes.slice(0, 4).map((p) => `${p.code} (${p.bonusTokens}🪙 • ${(p.usedBy || []).length}/${p.maxUses})`).join(' | ')}
+              </div>
+            </form>
+
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <strong>📧 CASL Drip Email &amp; 🏙️ City Ambassadors</strong>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input value={dripSubject} onChange={(e) => setDripSubject(e.target.value)} />
+                <button type="button" className="btn btn-secondary btn-sm" onClick={handleSendDripEmail}>
+                  Send Drip
+                </button>
+              </div>
+              {ambassadorApplications.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+                  {ambassadorApplications.slice(0, 3).map((a) => (
+                    <div key={a.id} className="soft-panel" style={{ fontSize: '0.76rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <span><strong>@{a.screenName}</strong> ({a.city}) • {a.status}</span>
+                      {a.status === 'Pending' && (
+                        <button type="button" className="btn btn-gold btn-sm" onClick={() => handleApproveAmbassador(a.id, true)}>
+                          Approve 15%
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
           <div className="card" style={{ overflowX: 'auto' }}>
             <h3 style={{ marginBottom: 12 }}>Monthly Total Profits (CAD)</h3>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>

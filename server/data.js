@@ -44,8 +44,53 @@ export const FEATURE_FLAG_CATALOG = [
   { key: 'vipPrivateHostRooms', name: '17. VIP Private Host Rooms', category: 'Growth', description: 'Host invite-only themed Video Dating rooms with an access code.' },
   { key: 'aiBioCoach', name: '18. AI 500-Word Bio Coach', category: 'Growth', description: 'Guided 3-prompt builder on signup to craft a 500+ word story.' },
   { key: 'weeklySoulmatePicks', name: '19. Weekly Top 3 Soulmate Picks', category: 'Growth', description: 'Curated Top 3 highest-scoring Matrix matches banner in Discover.' },
-  { key: 'couplesSuccessWall', name: '20. Couples Success Wall & Pause Mode', category: 'Growth', description: 'Pause profile when you meet someone & share on the Success Wall.' }
+  { key: 'couplesSuccessWall', name: '20. Couples Success Wall & Pause Mode', category: 'Growth', description: 'Pause profile when you meet someone & share on the Success Wall.' },
+  // ── Roadmap Phases 1–4 (Features 21–42) ──
+  { key: 'ticketedVipMixers', name: '21. Ticketed VIP Video Mixers', category: 'Revenue', description: 'Charge 25–50 Tokens for curated VIP themed mixers with capacity limits.' },
+  { key: 'superIntroMessages', name: '22. Super-Intro Priority Messages', category: 'Revenue', description: 'Spend 20 Tokens to send a highlighted intro note with a Like.' },
+  { key: 'giftCards', name: '23. Giftable Memberships & Token Cards', category: 'Revenue', description: 'Buy & redeem TALKDATE-XXXX gift codes for memberships or tokens.' },
+  { key: 'promoCodes', name: '24. Creator / Influencer Promo Codes', category: 'Revenue', description: 'Admin-managed promo codes (e.g. TALKDATE50) with bonus tokens & tracking.' },
+  { key: 'adminBroadcastBanner', name: '25. Admin Live Broadcast Banner', category: 'Admin', description: 'Push live announcements to all online users straight from Admin Panel.' },
+  { key: 'autoRotationQueue', name: '26. Speed-Date Auto-Rotation Queue', category: 'Video', description: 'Automatically rotate to the next 5-minute video match when the timer ends.' },
+  { key: 'freeTonightToggle', name: '27. "Free Tonight?" Instant Video Toggle', category: 'Video', description: 'Live availability toggle & filter for immediate 10-min video dates.' },
+  { key: 'aiChatWingman', name: '28. AI Conversation Wingman in Chat', category: 'Matching', description: 'Generate 3 personalized icebreakers from both 500-word bios.' },
+  { key: 'watchListenTogether', name: '29. Watch / Listen Together Prompts', category: 'Video', description: 'Synced trivia, music & photo prompts on both screens during video dates.' },
+  { key: 'chatVoiceVideoClips', name: '30. Voice & Short Video Clips in Chat', category: 'Chat', description: 'Send 15s voice notes or short video replies inside 1-on-1 Chat.' },
+  { key: 'greenFlagTrustScore', name: '31. AI Green Flag Video Trust Score', category: 'Safety', description: 'Awards "🌟 Top-Rated Video Dater" badge from post-date feedback.' },
+  { key: 'secondDateFollowUp', name: '32. 24h "Second-Date Spark" Follow-Up', category: 'Matching', description: 'Private mutual Yes/No check-in after dates with automatic Graceful Close.' },
+  { key: 'locationRadiusPassport', name: '33. Distance Radius & Travel Passport', category: 'Matching', description: 'Filter by 25/50/100 km radius or switch city in Travel Mode.' },
+  { key: 'antiCatfishPhotoHash', name: '34. Anti-Catfish Duplicate Photo Check', category: 'Safety', description: 'Hashes uploaded photos to flag duplicate/stolen photos to Admin.' },
+  { key: 'twoFactorSessions', name: '35. 2FA & Active Session Manager', category: 'Safety', description: 'Enable 2FA and revoke active devices from Profile settings.' },
+  { key: 'valuesLifeGoalsCards', name: '36. Values & Life Goals Deep-Dive Cards', category: 'Matching', description: 'Spirituality, pets, finances, relocation & love language cards feeding Match %.' },
+  { key: 'videoLiveCaptions', name: '37. Live Closed Captions on Video Dates', category: 'Video', description: 'Real-time speech-to-text subtitles during live video dates.' },
+  { key: 'bilingualEnFr', name: '38. Full Bilingual EN / FR Mode', category: 'Growth', description: 'Instant English / French UI switcher for Quebec & bilingual Canada.' },
+  { key: 'reengagementDripEmails', name: '39. CASL Re-Engagement Drip Emails', category: 'Growth', description: 'Opt-in city event & unread Likes reminders triggered via Resend.' },
+  { key: 'doubleDateMixer', name: '40. Double-Date Video Mixer (2+2)', category: 'Video', description: 'Bring a wingman friend into a 4-way Double-Date Video Mixer.' },
+  { key: 'cityAmbassadorHosts', name: '41. City Ambassador Host Rev-Share', category: 'Growth', description: 'Verified city hosts earn 15% Token revenue share on hosted mixers.' },
+  { key: 'shareableVibeCard', name: '42. Shareable "My TalkDate Vibe Card"', category: 'Growth', description: '1-tap privacy-safe graphic with @ScreenName, hobbies & +50 Token referral.' }
 ];
+
+export const SYNC_VIDEO_PROMPTS = [
+  { id: 'sp-1', type: 'Trivia', title: '🇨🇦 Canadian Road Trip', prompt: 'If we had a 4-day weekend and a free flight anywhere in Canada, where are we landing first?' },
+  { id: 'sp-2', type: 'Music Vibe', title: '🎵 Soundtrack Moment', prompt: 'What song instantly puts you in a great mood when you are cooking dinner?' },
+  { id: 'sp-3', type: 'Photo Prompt', title: '📸 Ideal Sunday', prompt: 'Describe your dream Sunday morning in 3 words — then compare!' },
+  { id: 'sp-4', type: 'Rapid Fire', title: '⚡ Hot Take', prompt: 'Pineapple on pizza: yes or absolute dealbreaker?' }
+];
+
+export const CANADIAN_CITY_COORDS = {
+  toronto: { lat: 43.6532, lon: -79.3832 },
+  montreal: { lat: 45.5017, lon: -73.5673 },
+  vancouver: { lat: 49.2827, lon: -123.1207 },
+  calgary: { lat: 51.0447, lon: -114.0719 },
+  ottawa: { lat: 45.4215, lon: -75.6972 },
+  edmonton: { lat: 53.5461, lon: -113.4938 },
+  winnipeg: { lat: 49.8951, lon: -97.1384 },
+  quebec: { lat: 46.8139, lon: -71.208 },
+  halifax: { lat: 44.6488, lon: -63.5752 },
+  victoria: { lat: 48.4284, lon: -123.3656 },
+  hamilton: { lat: 43.2557, lon: -79.8711 },
+  mississauga: { lat: 43.589, lon: -79.6441 }
+};
 
 export const DEFAULT_FEATURE_FLAGS = Object.fromEntries(
   FEATURE_FLAG_CATALOG.map((f) => [f.key, true])
