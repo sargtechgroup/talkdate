@@ -21,16 +21,107 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
 
-export default function AdminView({ onFlagsUpdated, showToast }) {
+export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToast }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [section, setSection] = useState('profits'); // profits | members | rooms | moderation | issues
+  const [section, setSection] = useState('profits'); // profits | members | rooms | moderation | issues | features
   const [flagFilter, setFlagFilter] = useState('ALL');
   const [grantUser, setGrantUser] = useState(null);
   const [grantTokens, setGrantTokens] = useState(100);
   const [grantPlanId, setGrantPlanId] = useState('');
   const [dossier, setDossier] = useState(null);
   const [loadingDossier, setLoadingDossier] = useState(false);
+
+  // Invisible Admin Stealth Monitoring state (Zero notice, NOT in user list)
+  const [liveRooms, setLiveRooms] = useState([]);
+  const [stealthEvent, setStealthEvent] = useState(null);
+  const [stealthState, setStealthState] = useState(null); // { eventId, lobbyUsers, liveRooms }
+  const [stealthRoomId, setStealthRoomId] = useState(null);
+  const [stealthFrames, setStealthFrames] = useState({}); // screenName -> { frame, at }
+  const [stealthChat, setStealthChat] = useState([]);
+
+  function sendAdminWs(payload) {
+    if (wsRef?.current && wsRef.current.readyState === 1) {
+      wsRef.current.send(JSON.stringify(payload));
+    }
+  }
+
+  async function loadLiveRooms() {
+    try {
+      const res = await apiRequest('/api/admin/live-rooms');
+      setLiveRooms(res.liveRooms || []);
+    } catch {
+      // ignore
+    }
+  }
+
+  function enterStealthEvent(evt) {
+    setStealthEvent(evt);
+    setStealthRoomId(null);
+    setStealthFrames({});
+    setStealthChat([]);
+    sendAdminWs({ type: 'admin_stealth_join_event', eventId: evt.id });
+    showToast(`🕵️ Silently entered "${evt.title}" (Invisible — not in user list, zero notice).`);
+  }
+
+  function watchStealthRoom(roomId) {
+    setStealthRoomId(roomId);
+    setStealthFrames({});
+    setStealthChat([]);
+    sendAdminWs({ type: 'admin_stealth_watch_room', roomId });
+    showToast(`👁️ Silently monitoring room ${roomId} (Invisible mode).`);
+  }
+
+  function exitStealth() {
+    sendAdminWs({ type: 'admin_stealth_leave' });
+    setStealthEvent(null);
+    setStealthState(null);
+    setStealthRoomId(null);
+    setStealthFrames({});
+    setStealthChat([]);
+  }
+
+  async function handlePurgeRecording(recordingId) {
+    try {
+      await apiRequest(`/api/admin/video-recordings/${recordingId}`, { method: 'DELETE' });
+      showToast('Temporary 7-day review video purged.');
+      loadOverview();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  useEffect(() => {
+    if (!subscribeWs) return;
+    const unsub = subscribeWs((msg) => {
+      if (msg.type === 'admin_stealth_state') {
+        setStealthState({ eventId: msg.eventId, lobbyUsers: msg.lobbyUsers || [], liveRooms: msg.liveRooms || [] });
+      }
+      if (msg.type === 'admin_stealth_room_state') {
+        setStealthChat(msg.chatTranscript || []);
+        const initFrames = {};
+        for (const s of msg.snapshots || []) {
+          initFrames[s.by || 'Member'] = { frame: s.frame, at: s.at };
+        }
+        setStealthFrames(initFrames);
+      }
+      if (msg.type === 'admin_stealth_feed') {
+        if (msg.kind === 'video' && msg.frame) {
+          const handle = `@${msg.fromScreenName || 'Member'}`;
+          setStealthFrames((prev) => ({ ...prev, [handle]: { frame: msg.frame, at: msg.at } }));
+        } else if (msg.kind === 'chat' && msg.message) {
+          setStealthChat((prev) => [
+            ...prev,
+            { from: `@${msg.message.fromScreenName}`, text: msg.message.text, at: msg.message.createdAt }
+          ]);
+        }
+      }
+    });
+    return () => {
+      unsub?.();
+      sendAdminWs({ type: 'admin_stealth_leave' });
+    };
+  }, [subscribeWs]);
 
   async function openMemberDossier(userIdOrHandle) {
     if (!userIdOrHandle) return;
@@ -60,6 +151,7 @@ export default function AdminView({ onFlagsUpdated, showToast }) {
 
   useEffect(() => {
     loadOverview();
+    loadLiveRooms();
   }, []);
 
   async function toggleSuspend(member) {
@@ -486,51 +578,251 @@ export default function AdminView({ onFlagsUpdated, showToast }) {
         </div>
       )}
 
-      {/* 3. CLOSE ROOMS & 7-DAY VIDEO DATE ARCHIVE */}
+      {/* 3. CLOSE ROOMS, INVISIBLE STEALTH MONITOR, ARCHIVED CLOSED EVENTS & 7-DAY TEMP VIDEO REVIEW */}
       {section === 'rooms' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          {/* Invisible Admin Stealth Monitor Console */}
+          {(stealthEvent || stealthRoomId) && (
+            <div className="card" style={{ background: '#0f172a', color: '#f8fafc', borderColor: '#334155' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+                <div>
+                  <span className="badge badge-emerald" style={{ marginBottom: 4 }}>
+                    🕵️ INVISIBLE STEALTH MODE — Not in user list • Zero notice sent
+                  </span>
+                  <h3 style={{ color: '#fff', marginTop: 4 }}>
+                    {stealthEvent ? `Monitoring Event: ${stealthEvent.title}` : `Monitoring Live Room: ${stealthRoomId}`}
+                  </h3>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  {stealthEvent && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        handleToggleRoom(stealthEvent);
+                        exitStealth();
+                      }}
+                    >
+                      Close &amp; Archive Event Now
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={exitStealth}>
+                    Exit Silent Monitor
+                  </button>
+                </div>
+              </div>
+
+              {stealthState && (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12, marginBottom: 14 }}>
+                  <div style={{ background: 'rgba(255,255,255,0.06)', padding: 12, borderRadius: 12 }}>
+                    <strong style={{ fontSize: '0.84rem', color: '#cbd5e1' }}>
+                      Live Users in Lobby ({stealthState.lobbyUsers.length})
+                    </strong>
+                    {stealthState.lobbyUsers.length === 0 ? (
+                      <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginTop: 6 }}>No users currently in this event lobby.</div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                        {stealthState.lobbyUsers.map((u) => (
+                          <div key={u.id} style={{ fontSize: '0.8rem', display: 'flex', justifyContent: 'space-between' }}>
+                            <span><strong>@{u.screenName}</strong> ({u.fullName})</span>
+                            <span style={{ color: u.roomId ? '#34d399' : '#94a3b8' }}>
+                              {u.roomId ? 'In Video Call' : 'In Lobby'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ background: 'rgba(255,255,255,0.06)', padding: 12, borderRadius: 12 }}>
+                    <strong style={{ fontSize: '0.84rem', color: '#cbd5e1' }}>
+                      Active 1-on-1 Video Calls ({stealthState.liveRooms.length})
+                    </strong>
+                    {stealthState.liveRooms.length === 0 ? (
+                      <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginTop: 6 }}>No active 1-on-1 calls in this room yet.</div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                        {stealthState.liveRooms.map((r) => (
+                          <div key={r.roomId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem' }}>
+                            <span>{r.participants.map((p) => `@${p.screenName}`).join(' ↔ ')}</span>
+                            <button
+                              type="button"
+                              className="btn btn-gold btn-sm"
+                              onClick={() => watchStealthRoom(r.roomId)}
+                            >
+                              <Eye size={12} /> Watch Live
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Live Silent Video Feeds & In-Call Chat */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+                {Object.keys(stealthFrames).length === 0 ? (
+                  <div style={{ background: 'rgba(255,255,255,0.05)', padding: 16, borderRadius: 12, fontSize: '0.82rem', color: '#94a3b8' }}>
+                    Waiting for live video frames from participants in {stealthRoomId || 'this event'}… Frames appear automatically every few seconds with zero notice to users.
+                  </div>
+                ) : (
+                  Object.entries(stealthFrames).map(([handle, info]) => (
+                    <div key={handle} style={{ background: '#020617', borderRadius: 12, padding: 8, border: '1px solid #334155' }}>
+                      <img src={info.frame} alt={handle} style={{ width: '100%', height: 180, objectFit: 'cover', borderRadius: 8 }} />
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', marginTop: 6, color: '#cbd5e1' }}>
+                        <strong>{handle}</strong>
+                        <span>{info.at ? new Date(info.at).toLocaleTimeString() : 'Live'}</span>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {stealthChat.length > 0 && (
+                <div style={{ marginTop: 12, background: 'rgba(255,255,255,0.06)', padding: 10, borderRadius: 10, maxHeight: 140, overflowY: 'auto', fontSize: '0.8rem' }}>
+                  <div style={{ color: '#94a3b8', fontWeight: 700, marginBottom: 4 }}>Live In-Call Chat (Silent Tap):</div>
+                  {stealthChat.map((c, i) => (
+                    <div key={i}><strong>{c.from}:</strong> {c.text}</div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Active Live Video Dating Event Rooms */}
           <div className="card">
-            <h3 style={{ marginBottom: 12 }}>Manage Video Dating Event Rooms</h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+              <h3>Active Video Dating Event Rooms</h3>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => { loadOverview(); loadLiveRooms(); }}>
+                <RefreshCw size={13} /> Refresh Live Rooms
+              </button>
+            </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {events.map((evt) => (
+              {events.filter((e) => !e.archived && e.status !== 'CLOSED').map((evt) => (
                 <div key={evt.id} className="soft-panel" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                   <div>
                     <strong>{evt.title}</strong>{' '}
-                    <span className={`badge ${evt.status === 'LIVE NOW' ? 'badge-emerald' : 'badge-rose'}`}>{evt.status}</span>
+                    <span className={`badge ${evt.status === 'LIVE NOW' ? 'badge-emerald' : 'badge-purple'}`}>{evt.status}</span>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                       {evt.realConnected} real users connected • Host: {evt.host}
                     </div>
                   </div>
-                  <button
-                    className={`btn btn-sm ${evt.status === 'CLOSED' ? 'btn-secondary' : 'btn-primary'}`}
-                    onClick={() => handleToggleRoom(evt)}
-                  >
-                    {evt.status === 'CLOSED' ? 'Reopen Room' : 'Close Room Now'}
-                  </button>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-gold btn-sm"
+                      onClick={() => enterStealthEvent(evt)}
+                      title="Enter silently without appearing in the user list or notifying participants"
+                    >
+                      <Eye size={13} /> Enter Silently (Hidden)
+                    </button>
+                    <button
+                      className="btn btn-primary btn-sm"
+                      onClick={() => handleToggleRoom(evt)}
+                    >
+                      Close &amp; Archive
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
           </div>
 
+          {/* Active 1-on-1 Live Video Calls (including direct video dates) */}
+          {liveRooms.length > 0 && (
+            <div className="card">
+              <h3 style={{ marginBottom: 10 }}>Live 1-on-1 Video Calls Right Now ({liveRooms.length})</h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {liveRooms.map((r) => (
+                  <div key={r.roomId} className="soft-panel" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div>
+                      <strong>{r.eventTitle}</strong> — {r.participants.map((p) => `@${p.screenName}`).join(' ↔ ')}
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-soft)' }}>
+                        Room ID: {r.roomId} • Started {new Date(r.startedAt).toLocaleTimeString()}
+                      </div>
+                    </div>
+                    <button type="button" className="btn btn-gold btn-sm" onClick={() => watchStealthRoom(r.roomId)}>
+                      <Eye size={13} /> Silent Monitor (Hidden)
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Archived Closed Events */}
           <div className="card">
-            <h3 style={{ marginBottom: 12 }}>7-Day Saved Online Video Dates (Safety Archive)</h3>
+            <h3 style={{ marginBottom: 12 }}>
+              📦 Archived Closed Events ({events.filter((e) => e.archived || e.status === 'CLOSED').length})
+            </h3>
+            {events.filter((e) => e.archived || e.status === 'CLOSED').length === 0 ? (
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+                No archived closed events yet. Events automatically archive here when they reach their closing time or are closed by Admin.
+              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {events.filter((e) => e.archived || e.status === 'CLOSED').map((evt) => {
+                  const linkedCount = videoRecordings.filter((r) => r.eventId === evt.id || r.eventTitle === evt.title).length;
+                  return (
+                    <div key={evt.id} className="soft-panel" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                      <div>
+                        <strong>{evt.title}</strong>{' '}
+                        <span className="badge badge-rose">ARCHIVED / CLOSED</span>
+                        {linkedCount > 0 && (
+                          <span className="badge badge-gold" style={{ marginLeft: 6 }}>
+                            {linkedCount} Temp Review Video(s)
+                          </span>
+                        )}
+                        <div style={{ fontSize: '0.76rem', color: 'var(--text-soft)', marginTop: 2 }}>
+                          Archived {evt.archivedAt ? new Date(evt.archivedAt).toLocaleString() : new Date(evt.endsAt).toLocaleString()} • Host: {evt.host}
+                        </div>
+                      </div>
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => handleToggleRoom(evt)}
+                      >
+                        Unarchive &amp; Reopen
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <h3 style={{ marginBottom: 12 }}>🎬 7-Day Temporary Video Review Archive ({videoRecordings.length})</h3>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 12 }}>
+              Video date frames &amp; transcripts are saved temporarily for 7 days for Admin safety review and automatically purged after 7 days.
+            </p>
             {videoRecordings.length === 0 ? (
-              <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>No video dates recorded in the last 7 days.</p>
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>No temporary review videos in the last 7 days.</p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {videoRecordings.map((rec) => (
                   <div key={rec.id} className="soft-panel">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
                       <strong>{rec.eventTitle} — {rec.participants.join(' & ')}</strong>
-                      <span className="badge badge-gold">Auto-deletes {new Date(rec.expiresAt).toLocaleDateString()}</span>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <span className="badge badge-gold">Auto-deletes {new Date(rec.expiresAt).toLocaleDateString()}</span>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => handlePurgeRecording(rec.id)}>
+                          Purge Early
+                        </button>
+                      </div>
                     </div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-soft)', marginBottom: 8 }}>
-                      Room ID: {rec.id} • Started {new Date(rec.startedAt).toLocaleString()}
+                      Room ID: {rec.id} • Started {new Date(rec.startedAt).toLocaleString()} • {(rec.snapshots || []).length} review frames
                     </div>
                     {(rec.snapshots || []).length > 0 && (
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
                         {rec.snapshots.map((s, idx) => (
-                          <img key={idx} src={s.frame} alt="Safety frame" style={{ width: 110, height: 82, borderRadius: 8, objectFit: 'cover' }} />
+                          <div key={idx} style={{ textAlign: 'center' }}>
+                            <img src={s.frame} alt="Review frame" style={{ width: 110, height: 82, borderRadius: 8, objectFit: 'cover' }} />
+                            <div style={{ fontSize: '0.68rem', color: 'var(--text-soft)' }}>
+                              {s.by} • {s.at ? new Date(s.at).toLocaleTimeString() : ''}
+                            </div>
+                          </div>
                         ))}
                       </div>
                     )}

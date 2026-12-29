@@ -544,6 +544,8 @@ export default function App() {
           )}
           {tab === 'admin' && user.isAdmin && (
             <AdminView
+              wsRef={wsRef}
+              subscribeWs={subscribeWs}
               onFlagsUpdated={(flags) => setConfig((prev) => ({ ...(prev || {}), featureFlags: flags }))}
               showToast={showToast}
             />

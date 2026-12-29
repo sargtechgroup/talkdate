@@ -1772,19 +1772,31 @@ function getEventStatus(evt) {
   return 'LIVE NOW';
 }
 
-app.get('/api/video-events', authMiddleware, (_req, res) => {
+app.get('/api/video-events', authMiddleware, (req, res) => {
   const db = loadDb();
-  const events = db.videoEvents.map((evt) => {
+  let mutated = false;
+  const events = [];
+  for (const evt of db.videoEvents || []) {
     const liveUsers = eventLobbies.get(evt.id)?.size || 0;
     const status = getEventStatus(evt);
-    return {
+    if (status === 'CLOSED' && !evt.archived) {
+      evt.archived = true;
+      evt.archivedAt = evt.archivedAt || new Date().toISOString();
+      mutated = true;
+    }
+    // Hide archived/closed events from regular members; keep main lobby clean
+    if (!req.user?.isAdmin && (evt.archived || status === 'CLOSED')) {
+      continue;
+    }
+    events.push({
       ...evt,
       status,
       aiMonitored: evt.aiMonitored !== false,
       liveOnline: status === 'CLOSED' ? 0 : evt.attendeeSeed + liveUsers,
       realConnected: status === 'CLOSED' ? 0 : liveUsers
-    };
-  });
+    });
+  }
+  if (mutated) saveDb(db);
   res.json({
     events,
     aiStats: {
@@ -2017,8 +2029,15 @@ app.post('/api/admin/events/:eventId/close', authMiddleware, adminMiddleware, (r
   const evt = (db.videoEvents || []).find((e) => e.id === req.params.eventId);
   if (!evt) return res.status(404).json({ error: 'Event not found.' });
   evt.manuallyClosed = Boolean(closed);
-  if (!closed && new Date(evt.endsAt).getTime() <= Date.now()) {
-    evt.endsAt = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
+  if (evt.manuallyClosed) {
+    evt.archived = true;
+    evt.archivedAt = new Date().toISOString();
+  } else {
+    evt.archived = false;
+    evt.archivedAt = null;
+    if (new Date(evt.endsAt).getTime() <= Date.now()) {
+      evt.endsAt = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
+    }
   }
   saveDb(db);
 
@@ -2029,13 +2048,42 @@ app.post('/api/admin/events/:eventId/close', authMiddleware, adminMiddleware, (r
         sendJson(sock, {
           type: 'event_closed',
           eventId: evt.id,
-          reason: `Admin closed "${evt.title}".`
+          reason: `Event "${evt.title}" has closed and been archived.`
         });
         cleanupSocketFromEvents(sock);
       }
     }
   }
   res.json({ event: { ...evt, status: getEventStatus(evt) } });
+});
+
+// Admin: list all live video events, connected lobby users, and active 1-on-1 video rooms for silent monitoring
+app.get('/api/admin/live-rooms', authMiddleware, adminMiddleware, (_req, res) => {
+  const db = loadDb();
+  const liveRooms = [];
+  for (const [roomId, room] of activeRooms.entries()) {
+    const participants = room.peers.map((p) => {
+      const u = db.users.find((x) => x.id === p.userId);
+      return u ? { id: u.id, screenName: u.screenName, fullName: u.fullName, lastIp: u.lastIp || 'unknown' } : { id: p.userId, screenName: 'Member' };
+    });
+    const evt = (db.videoEvents || []).find((e) => e.id === room.eventId);
+    liveRooms.push({
+      roomId,
+      eventId: room.eventId,
+      eventTitle: evt?.title || 'Direct 1-on-1 Video Date',
+      participants,
+      startedAt: room.startedAt || new Date().toISOString()
+    });
+  }
+  res.json({ liveRooms });
+});
+
+// Admin: delete/purge a 7-day temporary video review recording early
+app.delete('/api/admin/video-recordings/:recordingId', authMiddleware, adminMiddleware, (req, res) => {
+  const db = loadDb();
+  db.videoRecordings = (db.videoRecordings || []).filter((r) => r.id !== req.params.recordingId);
+  saveDb(db);
+  res.json({ ok: true });
 });
 
 app.post('/api/admin/users/:userId/grant', authMiddleware, adminMiddleware, (req, res) => {
@@ -2314,7 +2362,67 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 const clientsByUserId = new Map(); // userId -> Set<ws>
 const eventLobbies = new Map(); // eventId -> Set<ws>
 const waitingQueue = new Map(); // eventId -> Array<ws>
-const activeRooms = new Map(); // roomId -> { eventId, peers: [wsA, wsB], sparks: Set<userId> }
+const activeRooms = new Map(); // roomId -> { eventId, peers: [wsA, wsB], sparks: Set<userId>, startedAt }
+// Invisible Admin Stealth Monitors (NEVER added to eventLobbies, NEVER visible to users, ZERO notice)
+const stealthEventMonitors = new Map(); // eventId -> Set<ws>
+const stealthRoomMonitors = new Map(); // roomId -> Set<ws>
+
+function cleanupAdminStealth(ws) {
+  for (const [eid, set] of stealthEventMonitors.entries()) {
+    set.delete(ws);
+    if (set.size === 0) stealthEventMonitors.delete(eid);
+  }
+  for (const [rid, set] of stealthRoomMonitors.entries()) {
+    set.delete(ws);
+    if (set.size === 0) stealthRoomMonitors.delete(rid);
+  }
+}
+
+function buildStealthEventSnapshot(eventId, db) {
+  const lobby = eventLobbies.get(eventId) || new Set();
+  const lobbyUsers = [];
+  const seen = new Set();
+  for (const sock of lobby) {
+    if (!sock.userId || seen.has(sock.userId)) continue;
+    seen.add(sock.userId);
+    const u = db.users.find((x) => x.id === sock.userId);
+    if (u) {
+      lobbyUsers.push({
+        id: u.id,
+        screenName: u.screenName,
+        fullName: u.fullName,
+        location: u.location,
+        roomId: sock.currentRoomId || null
+      });
+    }
+  }
+  const liveRooms = [];
+  for (const [rid, room] of activeRooms.entries()) {
+    if (room.eventId !== eventId) continue;
+    liveRooms.push({
+      roomId: rid,
+      startedAt: room.startedAt || new Date().toISOString(),
+      participants: room.peers.map((p) => {
+        const u = db.users.find((x) => x.id === p.userId);
+        return u ? { id: u.id, screenName: u.screenName, fullName: u.fullName } : { id: p.userId, screenName: 'Member' };
+      })
+    });
+  }
+  return { eventId, lobbyUsers, liveRooms };
+}
+
+function notifyStealthMonitors(roomId, eventId, payload) {
+  const targets = new Set();
+  const rSet = stealthRoomMonitors.get(roomId);
+  if (rSet) for (const s of rSet) targets.add(s);
+  const eSet = stealthEventMonitors.get(eventId);
+  if (eSet) for (const s of eSet) targets.add(s);
+  for (const adminWs of targets) {
+    if (adminWs.readyState === 1 && adminWs.bufferedAmount < 256 * 1024) {
+      sendJson(adminWs, payload);
+    }
+  }
+}
 
 function sendJson(ws, payload) {
   if (ws && ws.readyState === 1) {
@@ -2393,6 +2501,14 @@ function broadcastLobbyCount(eventId) {
   for (const sock of lobby) {
     sendJson(sock, { type: 'lobby_update', eventId, realConnected: count, roster });
   }
+  // Silently push updated event roster & live rooms to any invisible Admin stealth monitor
+  const stealthSet = stealthEventMonitors.get(eventId);
+  if (stealthSet && stealthSet.size > 0) {
+    const snap = buildStealthEventSnapshot(eventId, db);
+    for (const adminWs of stealthSet) {
+      sendJson(adminWs, { type: 'admin_stealth_state', ...snap });
+    }
+  }
 }
 
 wss.on('connection', (ws) => {
@@ -2459,7 +2575,8 @@ wss.on('connection', (ws) => {
         });
         if (ws.currentRoomId && data.frame) {
           const rec = (db.videoRecordings || []).find((r) => r.id === ws.currentRoomId);
-          if (rec && (rec.snapshots || []).length < 4) {
+          // Store up to 24 temporary safety review frames per session (auto-deleted after 7 days)
+          if (rec && (rec.snapshots || []).length < 24) {
             rec.snapshots = rec.snapshots || [];
             rec.snapshots.push({
               by: `@${me.screenName}`,
@@ -2467,6 +2584,20 @@ wss.on('connection', (ws) => {
               frame: data.frame
             });
             saveDb(db);
+          }
+          // Silently mirror live frame to any invisible Admin stealth monitor (ZERO notice to participants)
+          const roomObj = activeRooms.get(ws.currentRoomId);
+          if (roomObj) {
+            notifyStealthMonitors(ws.currentRoomId, roomObj.eventId, {
+              type: 'admin_stealth_feed',
+              kind: 'video',
+              roomId: ws.currentRoomId,
+              eventId: roomObj.eventId,
+              fromUserId: me.id,
+              fromScreenName: me.screenName,
+              frame: data.frame,
+              at: new Date().toISOString()
+            });
           }
         }
         if (!check.safe) {
@@ -2555,7 +2686,7 @@ wss.on('connection', (ws) => {
         const roomId = `vroom-${uuidv4().slice(0, 8)}`;
         ws.currentRoomId = roomId;
         partnerWs.currentRoomId = roomId;
-        activeRooms.set(roomId, { eventId, peers: [partnerWs, ws], sparks: new Set() });
+        activeRooms.set(roomId, { eventId, peers: [partnerWs, ws], sparks: new Set(), startedAt: new Date().toISOString() });
 
         const partnerUser = db.users.find((u) => u.id === partnerWs.userId);
         // Save 7-day Video Date Safety Archive entry
@@ -2618,6 +2749,19 @@ wss.on('connection', (ws) => {
           sendJson(peer, data);
         }
       }
+      // Silently mirror relay video_frame to any invisible Admin stealth monitor
+      if (data.type === 'video_frame' && data.frame) {
+        notifyStealthMonitors(data.roomId || ws.currentRoomId, room.eventId, {
+          type: 'admin_stealth_feed',
+          kind: 'video',
+          roomId: data.roomId || ws.currentRoomId,
+          eventId: room.eventId,
+          fromUserId: me.id,
+          fromScreenName: me.screenName,
+          frame: data.frame,
+          at: new Date().toISOString()
+        });
+      }
       return;
     }
 
@@ -2674,6 +2818,58 @@ wss.on('connection', (ws) => {
       for (const peer of room.peers) {
         sendJson(peer, { type: 'video_chat', roomId, message: chatMsg });
       }
+      // Silently mirror in-call chat to any invisible Admin stealth monitor
+      notifyStealthMonitors(roomId, room.eventId, {
+        type: 'admin_stealth_feed',
+        kind: 'chat',
+        roomId,
+        eventId: room.eventId,
+        message: chatMsg
+      });
+      return;
+    }
+
+    // ── Invisible Admin Stealth Monitoring (Zero Notice, Not in User List) ──
+    if (data.type === 'admin_stealth_join_event') {
+      if (!me?.isAdmin) return;
+      const { eventId } = data;
+      if (!eventId) return;
+      cleanupAdminStealth(ws);
+      if (!stealthEventMonitors.has(eventId)) stealthEventMonitors.set(eventId, new Set());
+      stealthEventMonitors.get(eventId).add(ws);
+      sendJson(ws, {
+        type: 'admin_stealth_state',
+        ...buildStealthEventSnapshot(eventId, db)
+      });
+      return;
+    }
+
+    if (data.type === 'admin_stealth_watch_room') {
+      if (!me?.isAdmin) return;
+      const { roomId } = data;
+      if (!roomId) return;
+      if (!stealthRoomMonitors.has(roomId)) stealthRoomMonitors.set(roomId, new Set());
+      stealthRoomMonitors.get(roomId).add(ws);
+      const room = activeRooms.get(roomId);
+      const rec = (db.videoRecordings || []).find((r) => r.id === roomId);
+      sendJson(ws, {
+        type: 'admin_stealth_room_state',
+        roomId,
+        eventId: room?.eventId || rec?.eventId || null,
+        participants: room
+          ? room.peers.map((p) => {
+              const u = db.users.find((x) => x.id === p.userId);
+              return u ? { id: u.id, screenName: u.screenName, fullName: u.fullName } : { id: p.userId, screenName: 'Member' };
+            })
+          : (rec?.participants || []).map((p) => ({ screenName: p.replace(/^@/, '') })),
+        chatTranscript: rec?.chatTranscript || [],
+        snapshots: (rec?.snapshots || []).slice(-4)
+      });
+      return;
+    }
+
+    if (data.type === 'admin_stealth_leave') {
+      cleanupAdminStealth(ws);
       return;
     }
 
@@ -2945,6 +3141,7 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
+    cleanupAdminStealth(ws);
     cleanupSocketFromEvents(ws);
     if (ws.userId && clientsByUserId.has(ws.userId)) {
       clientsByUserId.get(ws.userId).delete(ws);
@@ -2955,24 +3152,40 @@ wss.on('connection', (ws) => {
   });
 });
 
-// Background scheduler: automatically close any Video Dating Event once its endsAt time is reached
+// Background scheduler: automatically close & archive ended Video Dating Events and purge expired (>7 days) temp video recordings
 setInterval(() => {
   const db = loadDb();
+  let changed = false;
+  const now = Date.now();
   for (const evt of db.videoEvents || []) {
     if (getEventStatus(evt) === 'CLOSED') {
+      if (!evt.archived) {
+        evt.archived = true;
+        evt.archivedAt = new Date().toISOString();
+        changed = true;
+      }
       const lobby = eventLobbies.get(evt.id);
       if (lobby && lobby.size > 0) {
         for (const sock of [...lobby]) {
           sendJson(sock, {
             type: 'event_closed',
             eventId: evt.id,
-            reason: `"${evt.title}" has reached its scheduled closing time and is now closed.`
+            reason: `"${evt.title}" has reached its scheduled closing time and has been archived.`
           });
           cleanupSocketFromEvents(sock);
         }
       }
     }
   }
+  // Auto-purge temporary review videos older than 7 days
+  const beforeRecs = (db.videoRecordings || []).length;
+  db.videoRecordings = (db.videoRecordings || []).filter(
+    (r) => !r.expiresAt || new Date(r.expiresAt).getTime() > now
+  );
+  if (db.videoRecordings.length !== beforeRecs) {
+    changed = true;
+  }
+  if (changed) saveDb(db);
 }, 15000);
 
 initStorage().then(() => {
