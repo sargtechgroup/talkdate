@@ -3020,12 +3020,44 @@ app.post('/api/admin/users/:userId/suspend', authMiddleware, adminMiddleware, (r
 // Admin: Get full dossier of all comments/messages & 7-day video dates a specific user participated in
 app.get('/api/admin/users/:userId/activity', authMiddleware, adminMiddleware, (req, res) => {
   const db = loadDb();
-  const target = db.users.find(
-    (u) =>
-      u.id === req.params.userId ||
-      u.screenName.toLowerCase() === String(req.params.userId || '').replace(/^@/, '').toLowerCase()
-  );
-  if (!target) return res.status(404).json({ error: 'Member not found.' });
+  const rawQuery = decodeURIComponent(String(req.params.userId || '')).trim();
+  const cleanQuery = rawQuery.replace(/^@/, '').toLowerCase();
+
+  const target =
+    db.users.find(
+      (u) =>
+        u.id === rawQuery ||
+        (u.screenName || '').toLowerCase() === cleanQuery ||
+        (u.email || '').toLowerCase() === cleanQuery ||
+        (u.fullName || '').toLowerCase() === cleanQuery
+    ) ||
+    db.users.find(
+      (u) =>
+        cleanQuery.length >= 3 &&
+        ((u.screenName || '').toLowerCase().includes(cleanQuery) ||
+          (u.fullName || '').toLowerCase().includes(cleanQuery))
+    );
+
+  if (!target) {
+    const matchingFlags = (db.flaggedMessages || []).filter(
+      (f) => (f.screenName || '').toLowerCase().includes(cleanQuery)
+    );
+    return res.json({
+      notFound: true,
+      member: {
+        id: 'not-found',
+        screenName: rawQuery.replace(/^@/, '') || 'unknown',
+        fullName: 'No matching member account found (typo or deleted account)',
+        email: 'N/A',
+        lastIp: 'unknown',
+        suspended: false
+      },
+      chatComments: [],
+      videoComments: [],
+      flaggedMessages: matchingFlags,
+      participatedVideos: []
+    });
+  }
 
   const handle = `@${target.screenName}`;
   const usersById = new Map(db.users.map((u) => [u.id, u]));
