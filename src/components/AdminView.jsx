@@ -23,10 +23,14 @@ import {
 } from 'lucide-react';
 import { apiRequest, getApiBase } from '../api.js';
 
-export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToast }) {
+export default function AdminView({ initialSection = 'profits', wsRef, subscribeWs, onFlagsUpdated, showToast }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [section, setSection] = useState('profits'); // profits | members | rooms | moderation | issues | features
+  const [section, setSection] = useState(initialSection || 'profits');
+
+  useEffect(() => {
+    if (initialSection) setSection(initialSection);
+  }, [initialSection]);
   const [flagFilter, setFlagFilter] = useState('ALL');
   const [grantUser, setGrantUser] = useState(null);
   const [grantTokens, setGrantTokens] = useState(100);

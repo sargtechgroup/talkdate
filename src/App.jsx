@@ -10,7 +10,9 @@ import {
   Bell,
   ShieldCheck,
   LifeBuoy,
-  Download
+  Download,
+  ChevronDown,
+  Megaphone
 } from 'lucide-react';
 import { apiRequest, getToken, setToken, getWsUrl } from './api.js';
 import { enablePushNotifications } from './push.js';
@@ -42,6 +44,8 @@ export default function App() {
   const [incomingVideoRequest, setIncomingVideoRequest] = useState(null);
   const [pendingDirectSession, setPendingDirectSession] = useState(null);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [adminMenuOpen, setAdminMenuOpen] = useState(true);
+  const [adminSection, setAdminSection] = useState('profits');
   const [lang, setLang] = useState(() => localStorage.getItem('talkdate_lang') || 'en');
   const [liveBroadcast, setLiveBroadcast] = useState(null);
   const [broadcastDismissed, setBroadcastDismissed] = useState(false);
@@ -354,6 +358,65 @@ export default function App() {
         <nav className="sidebar-nav">
           {navItems.map((item) => {
             const Icon = item.icon;
+            if (item.id === 'admin') {
+              return (
+                <div key={item.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <button
+                    className={`nav-item ${tab === 'admin' ? 'active' : ''}`}
+                    onClick={() => {
+                      setTab('admin');
+                      setAdminMenuOpen((v) => !v);
+                    }}
+                  >
+                    <Icon size={18} />
+                    <span style={{ flex: 1 }}>{item.label}</span>
+                    <ChevronDown
+                      size={15}
+                      style={{
+                        transform: adminMenuOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                        transition: 'transform 0.25s ease'
+                      }}
+                    />
+                  </button>
+                  <div
+                    style={{
+                      maxHeight: adminMenuOpen ? 220 : 0,
+                      opacity: adminMenuOpen ? 1 : 0,
+                      overflow: 'hidden',
+                      transition: 'max-height 0.28s ease, opacity 0.22s ease',
+                      paddingLeft: 18,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4
+                    }}
+                  >
+                    {[
+                      { id: 'marketing', label: 'Marketing Campaigns', icon: Megaphone },
+                      { id: 'flags', label: 'Feature Flags', icon: ShieldCheck },
+                      { id: 'profits', label: 'Profits & Sponsors', icon: Crown },
+                      { id: 'rooms', label: 'Rooms & 7-Day Video', icon: Video }
+                    ].map((sub) => {
+                      const SubIcon = sub.icon;
+                      const isSubActive = tab === 'admin' && adminSection === sub.id;
+                      return (
+                        <button
+                          key={sub.id}
+                          className={`nav-item ${isSubActive ? 'active' : ''}`}
+                          style={{ padding: '7px 10px', fontSize: '0.82rem' }}
+                          onClick={() => {
+                            setTab('admin');
+                            setAdminSection(sub.id);
+                          }}
+                        >
+                          <SubIcon size={15} />
+                          <span style={{ flex: 1 }}>{sub.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            }
             return (
               <button
                 key={item.id}
@@ -599,6 +662,7 @@ export default function App() {
           )}
           {tab === 'admin' && user.isAdmin && (
             <AdminView
+              initialSection={adminSection}
               wsRef={wsRef}
               subscribeWs={subscribeWs}
               onFlagsUpdated={(flags) => setConfig((prev) => ({ ...(prev || {}), featureFlags: flags }))}
