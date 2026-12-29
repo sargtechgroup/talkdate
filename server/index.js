@@ -2078,9 +2078,114 @@ app.get('/api/admin/live-rooms', authMiddleware, adminMiddleware, (_req, res) =>
   res.json({ liveRooms });
 });
 
-// Admin: delete/purge a 7-day temporary video review recording early
+// Admin: place or release a Legal Hold on a 7-day video recording so it is NEVER auto-deleted
+app.post('/api/admin/video-recordings/:recordingId/hold', authMiddleware, adminMiddleware, (req, res) => {
+  const { held = true, reason = '' } = req.body || {};
+  const db = loadDb();
+  const rec = (db.videoRecordings || []).find((r) => r.id === req.params.recordingId);
+  if (!rec) return res.status(404).json({ error: 'Recording not found.' });
+  rec.heldForEvidence = Boolean(held);
+  if (rec.heldForEvidence) {
+    rec.heldAt = new Date().toISOString();
+    rec.heldBy = `@${req.user.screenName}`;
+    rec.holdReason = String(reason || 'Preserved by Site Admin for safety / legal evidence').trim().slice(0, 300);
+  } else {
+    rec.heldAt = null;
+    rec.heldBy = null;
+    rec.holdReason = '';
+  }
+  saveDb(db);
+  res.json({ recording: rec });
+});
+
+// Admin: download self-contained Evidence Report HTML (embedded frames, chat transcript, legal identities & IPs)
+app.get('/api/admin/video-recordings/:recordingId/download', authMiddleware, adminMiddleware, (req, res) => {
+  const db = loadDb();
+  const rec = (db.videoRecordings || []).find((r) => r.id === req.params.recordingId);
+  if (!rec) return res.status(404).json({ error: 'Recording not found.' });
+
+  const esc = (s) =>
+    String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const participantDetails = (rec.participantIds || []).map((pid) => {
+    const u = (db.users || []).find((x) => x.id === pid);
+    if (!u) return `<li>User ID: ${esc(pid)}</li>`;
+    return `<li><strong>@${esc(u.screenName)}</strong> — Legal Name: ${esc(u.fullName)} • Email: ${esc(u.email)} • Last IP: ${esc(u.lastIp || 'unknown')}</li>`;
+  });
+
+  const framesHtml = (rec.snapshots || []).length
+    ? rec.snapshots
+        .map(
+          (s, idx) => `
+          <div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;background:#fff;">
+            <img src="${s.frame}" alt="Frame ${idx + 1}" style="width:240px;height:180px;object-fit:cover;border-radius:6px;display:block;margin-bottom:6px;" />
+            <div style="font-size:12px;color:#334155;"><strong>Frame #${idx + 1}</strong> • ${esc(s.by || 'Member')}</div>
+            <div style="font-size:11px;color:#64748b;">${esc(s.at ? new Date(s.at).toISOString() : '')}</div>
+          </div>`
+        )
+        .join('')
+    : '<p style="color:#64748b;">No video frames captured for this session.</p>';
+
+  const chatHtml = (rec.chatTranscript || []).length
+    ? rec.chatTranscript
+        .map(
+          (c) =>
+            `<div style="padding:6px 0;border-bottom:1px solid #f1f5f9;"><strong>${esc(c.from)}</strong> <span style="color:#64748b;font-size:11px;">(${esc(c.at || '')})</span>: ${esc(c.text)}</div>`
+        )
+        .join('')
+    : '<p style="color:#64748b;">No in-call chat messages recorded.</p>';
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>TalkDate Safety Evidence — ${esc(rec.id)}</title>
+<style>
+  body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 28px; }
+  .box { max-width: 960px; margin: 0 auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 28px; }
+  h1 { margin: 0 0 6px; font-size: 22px; color: #be123c; }
+  h2 { margin: 24px 0 10px; font-size: 16px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; }
+  .meta { background: #f1f5f9; padding: 14px; border-radius: 10px; font-size: 13px; line-height: 1.6; }
+  .grid { display: flex; flex-wrap: wrap; gap: 12px; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <h1>TalkDate — Official Video Safety Evidence Archive</h1>
+    <div style="font-size:12px;color:#64748b;margin-bottom:16px;">Operated by Sarg Tech Group • Exported ${esc(new Date().toISOString())} by @${esc(req.user.screenName)}</div>
+    <div class="meta">
+      <div><strong>Recording / Room ID:</strong> ${esc(rec.id)}</div>
+      <div><strong>Event:</strong> ${esc(rec.eventTitle)}</div>
+      <div><strong>Participants:</strong> ${esc((rec.participants || []).join(' & '))}</div>
+      <div><strong>Started At (UTC):</strong> ${esc(rec.startedAt)}</div>
+      <div><strong>Legal Hold Status:</strong> ${rec.heldForEvidence ? `ON LEGAL HOLD (${esc(rec.holdReason)})` : `Standard 7-Day Retention (Expires ${esc(rec.expiresAt)})`}</div>
+    </div>
+    <h2>Participant Account Records (Admin Confidential)</h2>
+    <ul style="font-size:13px;line-height:1.7;">${participantDetails.join('') || '<li>No linked user records</li>'}</ul>
+    <h2>Captured Video Review Frames (${(rec.snapshots || []).length})</h2>
+    <div class="grid">${framesHtml}</div>
+    <h2>In-Call Chat Transcript (${(rec.chatTranscript || []).length})</h2>
+    <div style="font-size:13px;">${chatHtml}</div>
+  </div>
+</body>
+</html>`;
+
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="TalkDate-Evidence-${rec.id}.html"`);
+  res.send(html);
+});
+
+// Admin: delete/purge a 7-day temporary video review recording early (blocked if on Legal Hold)
 app.delete('/api/admin/video-recordings/:recordingId', authMiddleware, adminMiddleware, (req, res) => {
   const db = loadDb();
+  const target = (db.videoRecordings || []).find((r) => r.id === req.params.recordingId);
+  if (target?.heldForEvidence) {
+    return res.status(400).json({ error: 'This recording is on Legal Hold. Release the hold before purging.' });
+  }
   db.videoRecordings = (db.videoRecordings || []).filter((r) => r.id !== req.params.recordingId);
   saveDb(db);
   res.json({ ok: true });
@@ -3177,10 +3282,10 @@ setInterval(() => {
       }
     }
   }
-  // Auto-purge temporary review videos older than 7 days
+  // Auto-purge temporary review videos older than 7 days (NEVER purge recordings on Legal Hold)
   const beforeRecs = (db.videoRecordings || []).length;
   db.videoRecordings = (db.videoRecordings || []).filter(
-    (r) => !r.expiresAt || new Date(r.expiresAt).getTime() > now
+    (r) => r.heldForEvidence || !r.expiresAt || new Date(r.expiresAt).getTime() > now
   );
   if (db.videoRecordings.length !== beforeRecs) {
     changed = true;

@@ -19,7 +19,7 @@ import {
   X,
   Sliders
 } from 'lucide-react';
-import { apiRequest } from '../api.js';
+import { apiRequest, getApiBase } from '../api.js';
 
 export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToast }) {
   const [data, setData] = useState(null);
@@ -86,6 +86,45 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
       await apiRequest(`/api/admin/video-recordings/${recordingId}`, { method: 'DELETE' });
       showToast('Temporary 7-day review video purged.');
       loadOverview();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleToggleHoldRecording(rec) {
+    const nextHeld = !rec.heldForEvidence;
+    let reason = '';
+    if (nextHeld) {
+      reason = window.prompt('Enter Legal Hold reason (e.g. "Improper conduct proof"):', rec.holdReason || 'Preserved as safety evidence') || 'Preserved as safety evidence';
+    }
+    try {
+      await apiRequest(`/api/admin/video-recordings/${rec.id}/hold`, {
+        method: 'POST',
+        body: JSON.stringify({ held: nextHeld, reason })
+      });
+      showToast(nextHeld ? '🔒 Recording placed on Legal Hold — protected from 7-day auto-delete!' : '🔓 Legal Hold released.');
+      loadOverview();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleDownloadRecording(rec) {
+    try {
+      const token = localStorage.getItem('datefinder_token');
+      const base = getApiBase();
+      const resp = await fetch(`${base}/api/admin/video-recordings/${rec.id}/download`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      if (!resp.ok) throw new Error('Could not download evidence file.');
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `TalkDate-Evidence-${rec.id}.html`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`⬇️ Downloaded TalkDate-Evidence-${rec.id}.html`);
     } catch (err) {
       showToast(err.message);
     }
@@ -804,13 +843,42 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
                   <div key={rec.id} className="soft-panel">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
                       <strong>{rec.eventTitle} — {rec.participants.join(' & ')}</strong>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <span className="badge badge-gold">Auto-deletes {new Date(rec.expiresAt).toLocaleDateString()}</span>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => handlePurgeRecording(rec.id)}>
-                          Purge Early
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                        {rec.heldForEvidence ? (
+                          <span className="badge badge-rose">🔒 ON LEGAL HOLD (No Auto-Delete)</span>
+                        ) : (
+                          <span className="badge badge-gold">Auto-deletes {new Date(rec.expiresAt).toLocaleDateString()}</span>
+                        )}
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${rec.heldForEvidence ? 'btn-secondary' : 'btn-gold'}`}
+                          onClick={() => handleToggleHoldRecording(rec)}
+                        >
+                          {rec.heldForEvidence ? '🔓 Release Hold' : '🔒 Hold Proof'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => handleDownloadRecording(rec)}
+                        >
+                          ⬇️ Download Proof
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={Boolean(rec.heldForEvidence)}
+                          onClick={() => handlePurgeRecording(rec.id)}
+                          title={rec.heldForEvidence ? 'Release Legal Hold first to purge' : 'Delete recording early'}
+                        >
+                          Purge
                         </button>
                       </div>
                     </div>
+                    {rec.heldForEvidence && (
+                      <div style={{ fontSize: '0.78rem', color: '#be123c', background: '#fff1f2', padding: '6px 10px', borderRadius: 8, marginBottom: 8, border: '1px solid #fecdd3' }}>
+                        <strong>Legal Hold Active:</strong> {rec.holdReason} {rec.heldBy ? `• Held by ${rec.heldBy}` : ''} {rec.heldAt ? `on ${new Date(rec.heldAt).toLocaleString()}` : ''}
+                      </div>
+                    )}
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-soft)', marginBottom: 8 }}>
                       Room ID: {rec.id} • Started {new Date(rec.startedAt).toLocaleString()} • {(rec.snapshots || []).length} review frames
                     </div>
