@@ -1,6 +1,13 @@
 export const SUBSCRIPTION_PRICE_CAD = 15.0;
 export const SUBSCRIPTION_PRICE_TOKENS = 150;
 
+export const EXTRA_PHOTO_SLOT_PRICES = [
+  { slot: 7, tokens: 50, label: 'Photo Slot #7' },
+  { slot: 8, tokens: 100, label: 'Photo Slot #8' },
+  { slot: 9, tokens: 150, label: 'Photo Slot #9' },
+  { slot: 10, tokens: 200, label: 'Photo Slot #10' }
+];
+
 export const MEMBERSHIP_PLANS = [
   {
     id: 'plan-1m',

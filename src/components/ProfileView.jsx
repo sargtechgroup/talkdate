@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Upload, Trash2, Save, Sliders, BadgeCheck, Camera, AlertTriangle } from 'lucide-react';
+import { Upload, Trash2, Save, Sliders, BadgeCheck, Camera, AlertTriangle, Star, Lock, Coins } from 'lucide-react';
 import { apiRequest, uploadPhotos, countWords } from '../api.js';
 
 export default function ProfileView({ user, config, onUserUpdate, onAccountDeleted, showToast }) {
@@ -121,14 +121,55 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
 
   const minWords = config?.minBioWords || 500;
   const words = countWords(form.bio);
+  const maxSlots = Number(user.maxPhotoSlots || 6);
+  const extraSlotPrices = config?.extraPhotoSlotPrices || [
+    { slot: 7, tokens: 50, label: 'Photo Slot #7' },
+    { slot: 8, tokens: 100, label: 'Photo Slot #8' },
+    { slot: 9, tokens: 150, label: 'Photo Slot #9' },
+    { slot: 10, tokens: 200, label: 'Photo Slot #10' }
+  ];
+  const nextLockedSlot = extraSlotPrices.find((p) => p.slot === maxSlots + 1);
+
+  async function handleUnlockNextPhotoSlot() {
+    if (!nextLockedSlot) return;
+    try {
+      const res = await apiRequest('/api/billing/unlock-photo-slot', { method: 'POST' });
+      onUserUpdate(res.user);
+      showToast(`Unlocked ${nextLockedSlot.label}! You can now upload up to ${res.unlockedSlot} photos.`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function setAsMainPhoto(idx) {
+    if (idx === 0) return;
+    setForm((prev) => {
+      const copy = [...prev.photos];
+      const [chosen] = copy.splice(idx, 1);
+      copy.unshift(chosen);
+      return { ...prev, photos: copy };
+    });
+    showToast('Moved to Photo #1 (Main Match Photo)! Tap Save Changes to publish.');
+  }
+
+  function movePhotoToSlot(fromIdx, toSlotOneBased) {
+    const toIdx = Math.max(0, Math.min(form.photos.length - 1, Number(toSlotOneBased) - 1));
+    if (fromIdx === toIdx) return;
+    setForm((prev) => {
+      const copy = [...prev.photos];
+      const [item] = copy.splice(fromIdx, 1);
+      copy.splice(toIdx, 0, item);
+      return { ...prev, photos: copy };
+    });
+  }
 
   async function handlePhotoUpload(e) {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
     try {
       const urls = await uploadPhotos(files);
-      setForm((prev) => ({ ...prev, photos: [...prev.photos, ...urls].slice(0, 6) }));
-      showToast(`Added ${urls.length} photo(s). Don't forget to Save!`);
+      setForm((prev) => ({ ...prev, photos: [...prev.photos, ...urls].slice(0, maxSlots) }));
+      showToast(`Added ${urls.length} photo(s) (up to ${maxSlots} slots). Don't forget to Save!`);
     } catch (err) {
       showToast(err.message);
     }
@@ -228,38 +269,135 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
         )}
       </div>
 
-      {/* Photos */}
+      {/* Photos (Slots #1-#6 Free + Paid Slots #7-#10 @ 50/100/150/200 Credits) */}
       <div className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h3>Profile Photos ({form.photos.length}/6)</h3>
-          <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
-            <Upload size={15} /> Add Photos
-            <input type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={handlePhotoUpload} />
-          </label>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 12 }}>
-          {form.photos.map((url, idx) => (
-            <div key={url + idx} style={{ position: 'relative', height: 170, borderRadius: 14, overflow: 'hidden', border: '1px solid var(--border-strong)' }}>
-              <img src={url} alt="Profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h3>Profile Photos ({form.photos.length} / {maxSlots} slots)</h3>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+              <strong>Photo #1</strong> is your Main Photo displayed on Matches &amp; Discover. Reorder slots 1–{maxSlots} or unlock up to 10 slots with Credits.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+              <Upload size={15} /> Add Photos
+              <input type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={handlePhotoUpload} />
+            </label>
+            {nextLockedSlot && (
               <button
                 type="button"
-                onClick={() => setForm((prev) => ({ ...prev, photos: prev.photos.filter((_, i) => i !== idx) }))}
-                style={{
-                  position: 'absolute',
-                  top: 8,
-                  right: 8,
-                  background: 'rgba(0,0,0,0.72)',
-                  borderRadius: '50%',
-                  width: 28,
-                  height: 28,
-                  display: 'grid',
-                  placeItems: 'center'
-                }}
+                className="btn btn-gold btn-sm"
+                onClick={handleUnlockNextPhotoSlot}
               >
-                <Trash2 size={14} color="#fda4af" />
+                <Coins size={14} /> Unlock Slot #{nextLockedSlot.slot} ({nextLockedSlot.tokens} Credits)
               </button>
+            )}
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(165px, 1fr))', gap: 12, marginTop: 12 }}>
+          {form.photos.map((url, idx) => (
+            <div
+              key={url + idx}
+              style={{
+                borderRadius: 14,
+                overflow: 'hidden',
+                border: idx === 0 ? '2px solid #e11d48' : '1px solid var(--border-strong)',
+                background: 'var(--bg-subtle)',
+                display: 'flex',
+                flexDirection: 'column'
+              }}
+            >
+              <div style={{ position: 'relative', height: 165 }}>
+                <img src={url} alt={`Photo #${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                <span
+                  className={`badge ${idx === 0 ? 'badge-rose' : 'badge-gold'}`}
+                  style={{ position: 'absolute', top: 8, left: 8, fontSize: '0.68rem' }}
+                >
+                  {idx === 0 ? '★ #1 Main' : `Photo #${idx + 1}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setForm((prev) => ({ ...prev, photos: prev.photos.filter((_, i) => i !== idx) }))}
+                  style={{
+                    position: 'absolute',
+                    top: 8,
+                    right: 8,
+                    background: 'rgba(31,22,38,0.78)',
+                    borderRadius: '50%',
+                    width: 26,
+                    height: 26,
+                    display: 'grid',
+                    placeItems: 'center'
+                  }}
+                  title="Remove Photo"
+                >
+                  <Trash2 size={13} color="#fda4af" />
+                </button>
+              </div>
+              <div style={{ padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {idx !== 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ padding: '5px 8px', fontSize: '0.72rem' }}
+                    onClick={() => setAsMainPhoto(idx)}
+                  >
+                    <Star size={12} /> Set as Main (#1)
+                  </button>
+                )}
+                <select
+                  value={idx + 1}
+                  onChange={(e) => movePhotoToSlot(idx, Number(e.target.value))}
+                  style={{ padding: '5px 8px', fontSize: '0.76rem' }}
+                  aria-label="Choose photo slot"
+                >
+                  {form.photos.map((_, slotIdx) => (
+                    <option key={slotIdx} value={slotIdx + 1}>
+                      Position #{slotIdx + 1} {slotIdx === 0 ? '(Main)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           ))}
+
+          {/* Show Paid Upgradeable Slots (#7 @ 50, #8 @ 100, #9 @ 150, #10 @ 200 Credits) */}
+          {extraSlotPrices
+            .filter((tier) => tier.slot > maxSlots)
+            .map((tier) => {
+              const isNext = tier.slot === maxSlots + 1;
+              return (
+                <div
+                  key={tier.slot}
+                  style={{
+                    borderRadius: 14,
+                    border: '1.5px dashed var(--border-strong)',
+                    background: 'var(--bg-subtle)',
+                    padding: 14,
+                    minHeight: 205,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    textAlign: 'center',
+                    gap: 8
+                  }}
+                >
+                  <Lock size={22} color="#d97706" />
+                  <strong style={{ fontSize: '0.88rem' }}>{tier.label}</strong>
+                  <span className="badge badge-gold">{tier.tokens} Credits</span>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${isNext ? 'btn-gold' : 'btn-secondary'}`}
+                    disabled={!isNext}
+                    onClick={handleUnlockNextPhotoSlot}
+                  >
+                    {isNext ? `Unlock (${tier.tokens} 🪙)` : `Unlock #${tier.slot - 1} First`}
+                  </button>
+                </div>
+              );
+            })}
         </div>
       </div>
 

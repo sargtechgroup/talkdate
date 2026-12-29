@@ -14,6 +14,7 @@ import { fileURLToPath } from 'url';
 import {
   SUBSCRIPTION_PRICE_CAD,
   SUBSCRIPTION_PRICE_TOKENS,
+  EXTRA_PHOTO_SLOT_PRICES,
   MEMBERSHIP_PLANS,
   TOKEN_BUNDLES,
   CANADIAN_CITIES,
@@ -288,6 +289,7 @@ app.get('/api/config', (_req, res) => {
     hideDemoLogins: process.env.HIDE_DEMO_LOGINS === 'true',
     boostCostTokens: 25,
     referralBonusTokens: 50,
+    extraPhotoSlotPrices: EXTRA_PHOTO_SLOT_PRICES,
     cities: CANADIAN_CITIES,
     sexOptions: SEX_OPTIONS,
     genderOptions: GENDER_OPTIONS,
@@ -397,6 +399,7 @@ app.post('/api/auth/register', (req, res) => {
     boostedUntil: null,
     referralCode: myRefCode,
     referralCount: 0,
+    maxPhotoSlots: 6,
     tokenBalance: startTokens,
     subscription: subscribeNow
       ? {
@@ -639,7 +642,7 @@ app.post('/api/billing/verify-stripe-session', authMiddleware, async (req, res) 
 });
 
 // ── Image Upload (Azure Blob Storage when configured, local disk fallback) ─
-app.post('/api/uploads', upload.array('photos', 6), async (req, res) => {
+app.post('/api/uploads', upload.array('photos', 10), async (req, res) => {
   const files = req.files || [];
   const urls = [];
   for (const f of files) {
@@ -731,6 +734,41 @@ app.post('/api/users/:targetId/unmatch', authMiddleware, (req, res) => {
   res.json({ unmatched: true });
 });
 
+// ── Unlock Extra Photo Slots (#7=50, #8=100, #9=150, #10=200 Tokens) ───────
+app.post('/api/billing/unlock-photo-slot', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  const currentMax = Number(user.maxPhotoSlots || 6);
+  if (currentMax >= 10) {
+    return res.status(400).json({ error: 'All 10 photo slots are already unlocked!' });
+  }
+  const nextSlot = currentMax + 1;
+  const tier = EXTRA_PHOTO_SLOT_PRICES.find((p) => p.slot === nextSlot);
+  if (!tier) return res.status(400).json({ error: 'Invalid photo slot.' });
+
+  if ((user.tokenBalance || 0) < tier.tokens) {
+    return res.status(402).json({
+      error: `You need ${tier.tokens} Tokens / Credits to unlock ${tier.label} (you have ${user.tokenBalance || 0}).`
+    });
+  }
+
+  user.tokenBalance -= tier.tokens;
+  user.maxPhotoSlots = nextSlot;
+  user.billingHistory = user.billingHistory || [];
+  user.billingHistory.unshift({
+    id: `inv-pho-${uuidv4().slice(0, 6)}`,
+    date: new Date().toISOString(),
+    category: 'photo_slot',
+    item: `Unlocked ${tier.label} (Up to ${nextSlot} Profile Photos)`,
+    amountCad: 0,
+    tokensUsed: tier.tokens,
+    paymentMethod: 'TalkDate Tokens',
+    status: 'Paid'
+  });
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(user), unlockedSlot: nextSlot });
+});
+
 // ── Profile Boost (Spend 25 Tokens -> Top of Discover for 24 Hours) ────────
 app.post('/api/billing/boost', authMiddleware, (req, res) => {
   const BOOST_COST = 25;
@@ -813,7 +851,12 @@ app.put('/api/profile', authMiddleware, (req, res) => {
   }
   for (const field of allowed) {
     if (updates[field] !== undefined) {
-      user[field] = updates[field];
+      if (field === 'photos' && Array.isArray(updates.photos)) {
+        const limit = Number(user.maxPhotoSlots || 6);
+        user.photos = updates.photos.slice(0, limit);
+      } else {
+        user[field] = updates[field];
+      }
     }
   }
   saveDb(db);
