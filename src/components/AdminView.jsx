@@ -46,6 +46,67 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
   const [mixVenue, setMixVenue] = useState('');
   const [mixPrice, setMixPrice] = useState(35);
 
+  // 1-Click Marketing Campaign Engine state
+  const [campCity, setCampCity] = useState('Toronto, ON');
+  const [campTheme, setCampTheme] = useState('Dog Lovers & Foodies Live Video Speed-Dating');
+  const [campTime, setCampTime] = useState('This Thursday at 8:00 PM EST');
+  const [campPromo, setCampPromo] = useState('');
+  const [campTokens, setCampTokens] = useState(50);
+  const [launchingCamp, setLaunchingCamp] = useState(false);
+
+  async function handleLaunchMarketingCampaign(e) {
+    e.preventDefault();
+    setLaunchingCamp(true);
+    try {
+      const res = await apiRequest('/api/admin/marketing/launch', {
+        method: 'POST',
+        body: JSON.stringify({
+          city: campCity,
+          theme: campTheme,
+          eventTime: campTime,
+          promoCode: campPromo,
+          bonusTokens: campTokens,
+          sendBroadcast: true,
+          sendPush: true,
+          sendEmails: true
+        })
+      });
+      const c = res.campaign;
+      setCampPromo('');
+      showToast(`1-Click Campaign launched! Code ${c.promoCode} created, Live Banner pushed, ${c.stats.pushSentCount} push & ${c.stats.emailsSentCount} emails sent.`);
+      loadOverview();
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setLaunchingCamp(false);
+    }
+  }
+
+  async function handleOpenQrFlyer(campId) {
+    try {
+      const token = localStorage.getItem('datefinder_token');
+      const base = getApiBase();
+      const resp = await fetch(`${base}/api/admin/marketing/flyer/${campId}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      const html = await resp.text();
+      const win = window.open('', '_blank');
+      if (win) {
+        win.document.write(html);
+        win.document.close();
+      } else {
+        showToast('Please allow pop-ups to open the printable QR flyer.');
+      }
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function copyMarketingText(label, text) {
+    navigator.clipboard?.writeText(text).catch(() => {});
+    showToast(`Copied ${label} to clipboard!`);
+  }
+
   async function handleAddSponsoredSpot(e) {
     e.preventDefault();
     if (!spotVenue.trim()) return;
@@ -457,6 +518,7 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
     ambassadorApplications = [],
     sponsoredDateSpots = [],
     inPersonMixers = [],
+    marketingCampaigns = [],
     activeBroadcast = null,
     flaggedMessages = [],
     issues = [],
@@ -522,7 +584,8 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
       {/* Sub-Navigation Tabs */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {[
-          { id: 'flags', label: `Feature Flags (${Object.values(featureFlags).filter(Boolean).length}/${featureFlagCatalog.length || 42})`, icon: Sliders },
+          { id: 'flags', label: `Feature Flags (${Object.values(featureFlags).filter(Boolean).length}/${featureFlagCatalog.length || 48})`, icon: Sliders },
+          { id: 'marketing', label: `1-Click Marketing (${marketingCampaigns.length})`, icon: Globe },
           { id: 'profits', label: 'Profits & Growth Tools', icon: DollarSign },
           { id: 'members', label: `Members & Grants (${members.length})`, icon: Users },
           { id: 'rooms', label: `Rooms & 7-Day Video (${videoRecordings.length})`, icon: Video },
@@ -595,6 +658,116 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* 0.5. 1-CLICK MARKETING CAMPAIGN ENGINE */}
+      {section === 'marketing' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <form
+            className="card"
+            onSubmit={handleLaunchMarketingCampaign}
+            style={{
+              background: 'linear-gradient(135deg, #fff1f2, #ffffff 55%, #fffbeb)',
+              borderColor: '#fecdd3',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14
+            }}
+          >
+            <div>
+              <span className="badge badge-rose" style={{ marginBottom: 6 }}>FREE $0 GROWTH ENGINE</span>
+              <h3 style={{ fontSize: '1.45rem' }}>1-Click Marketing Campaign Launcher</h3>
+              <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                One click automatically: (1) creates a tracked Promo Code, (2) pushes a Live Broadcast Banner, (3) sends Push Notifications, (4) triggers CASL Drip Emails, and (5) generates ready-to-paste TikTok, Reddit/Facebook, Eventbrite, Influencer DM, and Printable QR Café Flyer assets.
+              </p>
+            </div>
+            <div className="form-grid">
+              <div className="field">
+                <label>Target City</label>
+                <select value={campCity} onChange={(e) => setCampCity(e.target.value)}>
+                  <option value="Toronto, ON">Toronto, ON</option>
+                  <option value="Vancouver, BC">Vancouver, BC</option>
+                  <option value="Montreal, QC">Montreal, QC</option>
+                  <option value="Calgary, AB">Calgary, AB</option>
+                  <option value="Ottawa, ON">Ottawa, ON</option>
+                  <option value="Edmonton, AB">Edmonton, AB</option>
+                  <option value="Halifax, NS">Halifax, NS</option>
+                  <option value="Winnipeg, MB">Winnipeg, MB</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Event Time / Hook</label>
+                <input value={campTime} onChange={(e) => setCampTime(e.target.value)} required />
+              </div>
+              <div className="field">
+                <label>Custom Promo Code (optional — auto-generated if blank)</label>
+                <input placeholder="e.g. TORONTO50" value={campPromo} onChange={(e) => setCampPromo(e.target.value)} />
+              </div>
+              <div className="field">
+                <label>Bonus Free Tokens</label>
+                <input type="number" min={10} max={500} value={campTokens} onChange={(e) => setCampTokens(Number(e.target.value))} />
+              </div>
+            </div>
+            <div className="field">
+              <label>Campaign Theme / Event Title</label>
+              <input value={campTheme} onChange={(e) => setCampTheme(e.target.value)} required />
+            </div>
+            <button type="submit" className="btn btn-primary" disabled={launchingCamp}>
+              {launchingCamp ? 'Launching Across All 5 Channels...' : 'Launch 1-Click Marketing Campaign'}
+            </button>
+          </form>
+
+          {/* Launched Campaigns & Copy-Paste Promo Packs */}
+          <div className="card">
+            <h3 style={{ marginBottom: 12 }}>Launched Campaigns &amp; Ready-to-Post Packs ({marketingCampaigns.length})</h3>
+            {marketingCampaigns.length === 0 ? (
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem' }}>
+                Click &ldquo;Launch 1-Click Marketing Campaign&rdquo; above to fire your first multi-channel campaign and generate your QR flyer &amp; social scripts.
+              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                {marketingCampaigns.map((c) => (
+                  <div key={c.id} className="soft-panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <div>
+                        <strong>{c.city} — {c.theme}</strong>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                          {c.eventTime} • Promo Code: <strong>{c.promoCode}</strong> (+{c.bonusTokens} Tokens) • Broadcast: {c.stats?.broadcastSent ? 'Live' : 'Off'} • Push: {c.stats?.pushSentCount || 0} • Emails: {c.stats?.emailsSentCount || 0}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <a href={c.landingUrl} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
+                          Open City SEO Page
+                        </a>
+                        <button type="button" className="btn btn-gold btn-sm" onClick={() => handleOpenQrFlyer(c.id)}>
+                          <Printer size={13} /> Print QR Café Flyer
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyMarketingText('TikTok / Reels Script', c.assets?.tiktokScript || '')}>
+                        Copy TikTok / Reels Script
+                      </button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyMarketingText('Reddit / Facebook Post', c.assets?.redditFacebookPost || '')}>
+                        Copy Reddit / Facebook Post
+                      </button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyMarketingText('Eventbrite Listing', c.assets?.eventbriteListing || '')}>
+                        Copy Eventbrite Listing
+                      </button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyMarketingText('Influencer DM Pitch', c.assets?.influencerDm || '')}>
+                        Copy Influencer DM Pitch
+                      </button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyMarketingText('Campaign Link', c.signupUrl)}>
+                        Copy Signup Link
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -161,6 +161,7 @@ function createInitialDb() {
     profileViews: [],
     sponsoredDateSpots: INITIAL_SPONSORED_SPOTS,
     inPersonMixers: INITIAL_IN_PERSON_MIXERS,
+    marketingCampaigns: [],
     vapidKeys: null
   };
 }
@@ -337,6 +338,7 @@ function migrateDbIfNeeded(db) {
   if (!Array.isArray(db.profileViews)) { db.profileViews = []; changed = true; }
   if (!Array.isArray(db.sponsoredDateSpots)) { db.sponsoredDateSpots = INITIAL_SPONSORED_SPOTS; changed = true; }
   if (!Array.isArray(db.inPersonMixers)) { db.inPersonMixers = INITIAL_IN_PERSON_MIXERS; changed = true; }
+  if (!Array.isArray(db.marketingCampaigns)) { db.marketingCampaigns = []; changed = true; }
 
   // Prune 7-day video date recordings older than their expiresAt timestamp (NEVER purge Legal Hold)
   const beforeRec = db.videoRecordings.length;

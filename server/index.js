@@ -2707,6 +2707,7 @@ app.get('/api/admin/overview', authMiddleware, adminMiddleware, (_req, res) => {
     ambassadorApplications: db.ambassadorApplications || [],
     sponsoredDateSpots: db.sponsoredDateSpots || [],
     inPersonMixers: db.inPersonMixers || [],
+    marketingCampaigns: db.marketingCampaigns || [],
     activeBroadcast: db.activeBroadcast || null,
     flaggedMessages: (db.flaggedMessages || []).slice(0, 60),
     issues: (db.issues || []).slice(0, 50),
@@ -2755,7 +2756,240 @@ app.post('/api/admin/events/:eventId/close', authMiddleware, adminMiddleware, (r
   res.json({ event: { ...evt, status: getEventStatus(evt) } });
 });
 
-// Admin: list all live video events, connected lobby users, and active 1-on-1 video rooms for silent monitoring
+// ── SEO: robots.txt, sitemap.xml & Public City Landing Pages (No Login Required) ─
+app.get('/robots.txt', (req, res) => {
+  const origin = `${req.protocol}://${req.get('host')}`;
+  res.type('text/plain').send(`User-agent: *\nAllow: /\nAllow: /cities/\nDisallow: /api/\nSitemap: ${origin}/sitemap.xml\n`);
+});
+
+app.get('/sitemap.xml', (req, res) => {
+  const origin = `${req.protocol}://${req.get('host')}`;
+  const cities = ['toronto', 'vancouver', 'montreal', 'calgary', 'ottawa', 'edmonton', 'halifax', 'winnipeg'];
+  const urls = [
+    `${origin}/`,
+    `${origin}/terms`,
+    `${origin}/privacy`,
+    ...cities.map((c) => `${origin}/cities/${c}`)
+  ];
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
+    .map((u) => `  <url><loc>${u}</loc></url>`)
+    .join('\n')}\n</urlset>`;
+  res.type('application/xml').send(xml);
+});
+
+app.get('/cities/:city', (req, res) => {
+  const rawCity = String(req.params.city || 'Canada').replace(/[^a-zA-Z\s-]/g, '').trim();
+  const cityLabel = rawCity.charAt(0).toUpperCase() + rawCity.slice(1);
+  const db = loadDb();
+  const liveEvents = (db.videoEvents || [])
+    .filter((e) => !e.archived && getEventStatus(e) !== 'CLOSED')
+    .slice(0, 4);
+  const origin = `${req.protocol}://${req.get('host')}`;
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TalkDate ${cityLabel} — 19+ Live Video Speed-Dating &amp; Real Singles</title>
+<meta name="description" content="Meet verified 19+ singles in ${cityLabel} on TalkDate. 500-word stories, privacy-first @ScreenNames, and live themed Video Speed-Dating events. Use code TALKDATE50 for +50 Free Tokens." />
+<meta property="og:title" content="TalkDate ${cityLabel} — Live 19+ Video Speed-Dating" />
+<meta property="og:description" content="Tired of 3-word swipe bios? Join ${cityLabel} singles for live 5-minute video speed-dating and claim +50 Free Tokens." />
+<style>
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: #fdf8f6; color: #1f1626; }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 36px 20px; }
+  .card { background: #fff; border: 1px solid #f1dfe4; border-radius: 20px; padding: 26px; margin-bottom: 18px; box-shadow: 0 10px 30px rgba(31,22,38,0.06); }
+  .btn { display: inline-block; background: linear-gradient(135deg, #f43f5e, #be123c); color: #fff; text-decoration: none; font-weight: 700; padding: 14px 24px; border-radius: 14px; }
+  .badge { display: inline-block; background: #fff1f2; color: #be123c; font-weight: 700; font-size: 12px; padding: 5px 12px; border-radius: 999px; margin-bottom: 10px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="badge">STRICTLY 19+ • ${cityLabel.toUpperCase()} SINGLES</div>
+      <h1 style="margin:0 0 10px;font-size:34px;">Meet Real ${cityLabel} Singles Face-to-Face on TalkDate</h1>
+      <p style="color:#5c4d63;line-height:1.6;">Zero 3-word fake bios. Every member writes a real 500-word story, stays private behind an <strong>@ScreenName</strong>, and gets <strong>1 Free Preview Video Speed-Date</strong> before subscribing.</p>
+      <p style="margin:20px 0;"><a class="btn" href="${origin}/?promo=TALKDATE50">Join ${cityLabel} Free &amp; Claim +50 Tokens (TALKDATE50)</a></p>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0;">Upcoming Live Video Dating Events</h2>
+      ${liveEvents
+        .map(
+          (e) =>
+            `<div style="padding:12px 0;border-bottom:1px solid #f3e8ec;"><strong>${e.title}</strong> — <span style="color:#5c4d63;">${e.subtitle}</span></div>`
+        )
+        .join('') || '<p>New themed video mixers launch every week!</p>'}
+    </div>
+    <p style="text-align:center;font-size:12px;color:#8a7a91;">&copy; ${new Date().getFullYear()} Sarg Tech Group • TalkDate 19+ Adults Only • <a href="${origin}/terms">Terms</a> • <a href="${origin}/privacy">Privacy</a></p>
+  </div>
+</body>
+</html>`;
+  res.send(html);
+});
+
+// ── 1-Click Marketing Campaign Engine (Admin Panel) ────────────────────────
+app.post('/api/admin/marketing/launch', authMiddleware, adminMiddleware, async (req, res) => {
+  const {
+    city = 'Toronto, ON',
+    theme = 'Dog Lovers & Foodies Video Speed-Dating',
+    eventTime = 'This Thursday at 8:00 PM',
+    promoCode = '',
+    bonusTokens = 50,
+    sendBroadcast = true,
+    sendPush = true,
+    sendEmails = true
+  } = req.body || {};
+
+  const db = loadDb();
+  const origin = `${req.protocol}://${req.get('host')}`;
+  const citySlug = String(city).split(',')[0].trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'canada';
+  const cleanCode =
+    String(promoCode || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '') || `${citySlug.slice(0, 8).toUpperCase()}${Number(bonusTokens) || 50}`;
+
+  // 1. Auto-create Promo Code if it doesn't exist
+  db.promoCodes = db.promoCodes || [];
+  let promo = db.promoCodes.find((p) => p.code === cleanCode);
+  if (!promo) {
+    promo = {
+      code: cleanCode,
+      bonusTokens: Number(bonusTokens) || 50,
+      maxUses: 500,
+      usedBy: [],
+      active: true,
+      creatorName: `1-Click Campaign (${city})`,
+      createdAt: new Date().toISOString()
+    };
+    db.promoCodes.unshift(promo);
+  }
+
+  const landingUrl = `${origin}/cities/${citySlug}`;
+  const signupUrl = `${origin}/?promo=${cleanCode}`;
+  const broadcastMsg = `${theme} (${city}) — ${eventTime}! Invite a single friend & use code ${cleanCode} for +${promo.bonusTokens} Free Tokens!`;
+
+  // 2. Push Live Broadcast Banner to all online users
+  let broadcastSent = false;
+  if (sendBroadcast) {
+    db.activeBroadcast = {
+      id: `bc-${uuidv4().slice(0, 8)}`,
+      message: broadcastMsg,
+      by: `@${req.user.screenName}`,
+      createdAt: new Date().toISOString()
+    };
+    for (const sockets of clientsByUserId.values()) {
+      for (const sock of sockets) {
+        sendJson(sock, { type: 'admin_broadcast', broadcast: db.activeBroadcast });
+      }
+    }
+    broadcastSent = true;
+  }
+
+  // 3. Send Push Notifications to all subscribed devices
+  let pushSentCount = 0;
+  if (sendPush) {
+    const members = db.users.filter((u) => !u.isAdmin && !u.suspended);
+    for (const u of members) {
+      if ((u.pushSubscriptions || []).length > 0) {
+        sendPushToUser(u.id, {
+          title: `TalkDate ${city}: ${theme}`,
+          body: `${eventTime} • Use code ${cleanCode} for +${promo.bonusTokens} Free Tokens!`,
+          tag: `campaign-${cleanCode}`
+        });
+        pushSentCount += 1;
+      }
+    }
+  }
+
+  // 4. Send CASL-compliant Drip Emails to opted-in members
+  let emailsSentCount = 0;
+  if (sendEmails) {
+    const optedIn = db.users.filter((u) => !u.isAdmin && !u.suspended && u.emailDripOptIn !== false);
+    for (const u of optedIn.slice(0, 50)) {
+      try {
+        await sendTransactionalEmail({
+          to: u.email,
+          subject: `TalkDate ${city}: ${theme} (${eventTime})`,
+          html: `<p>Hi @${u.screenName},</p><p>Join us for <strong>${theme}</strong> in <strong>${city}</strong> — ${eventTime}!</p><p>Bring a single 19+ friend and redeem promo code <strong>${cleanCode}</strong> for <strong>+${promo.bonusTokens} Free Tokens</strong>.</p><p><a href="${signupUrl}">Open TalkDate Now</a></p><p style="font-size:12px;color:#64748b;">Opt out anytime in Profile → Email Alerts (CASL compliant).</p>`
+        });
+        emailsSentCount += 1;
+      } catch {
+        // ignore individual send errors
+      }
+    }
+  }
+
+  // 5. Generate Ready-to-Post Social & Offline Promo Pack
+  const assets = {
+    tiktokScript: `HOOK (0-3s): "Tired of 3-word Hinge bios and getting ghosted in ${city}?"\nBODY (3-18s): "We built TalkDate — a 19+ Canadian dating app where everyone writes a real 500-word story, stays private with an @ScreenName, and meets face-to-face at live themed Video Speed-Dating events."\nCTA (18-25s): "We're hosting ${theme} ${eventTime}. Use code ${cleanCode} for +${promo.bonusTokens} Free Tokens — link in bio!"\nLINK: ${landingUrl}`,
+    redditFacebookPost: `Hosting a 19+ Live Video Speed-Dating Night for ${city} singles (${theme}) — ${eventTime}!\n\nIf you're burned out on endless swiping and 3-word profiles, TalkDate is a privacy-first Canadian dating app (500-word stories, @ScreenNames only, and live 5-minute face-to-face video rounds).\n\nYour first Video Speed-Date is FREE to try, and you can claim +${promo.bonusTokens} Free Tokens with code ${cleanCode}:\n${landingUrl}`,
+    eventbriteListing: `Title: ${city} 19+ Live Video Speed-Dating: ${theme}\nWhen: ${eventTime}\nPrice: FREE Preview Entry (19+ Verified Singles)\n\nDescription:\nSkip the awkward 3-week texting phase! Meet genuine ${city} singles face-to-face in 5-minute live video rounds powered by TalkDate's Compatibility Matrix.\n\n- Strictly 19+ Adults Only\n- Privacy-first @ScreenNames\n- Redeem promo code ${cleanCode} for +${promo.bonusTokens} Free Tokens\n\nRegister here: ${signupUrl}`,
+    influencerDm: `Hey! Love your ${city} content. I'm the founder of TalkDate (a new 19+ Canadian video-first dating app with 500-word bios & live themed speed-dating). I set up a custom promo code (${cleanCode}) for your followers (+${promo.bonusTokens} Free Tokens) and would love to make you a TalkDate City Ambassador (15% Token revenue share + free 12-Month VIP Pass) to co-host our ${theme} night ${eventTime}. Interested? ${landingUrl}`
+  };
+
+  const campaign = {
+    id: `camp-${uuidv4().slice(0, 8)}`,
+    city,
+    theme,
+    eventTime,
+    promoCode: cleanCode,
+    bonusTokens: promo.bonusTokens,
+    landingUrl,
+    signupUrl,
+    stats: { broadcastSent, pushSentCount, emailsSentCount },
+    assets,
+    createdBy: `@${req.user.screenName}`,
+    createdAt: new Date().toISOString()
+  };
+
+  db.marketingCampaigns = db.marketingCampaigns || [];
+  db.marketingCampaigns.unshift(campaign);
+  db.marketingCampaigns = db.marketingCampaigns.slice(0, 25);
+  saveDb(db);
+
+  res.status(201).json({ campaign });
+});
+
+// Printable QR Code Flyer & Café Table Tent for any launched campaign
+app.get('/api/admin/marketing/flyer/:campaignId', authMiddleware, adminMiddleware, (req, res) => {
+  const db = loadDb();
+  const camp = (db.marketingCampaigns || []).find((c) => c.id === req.params.campaignId);
+  if (!camp) return res.status(404).send('Campaign not found.');
+  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${encodeURIComponent(camp.signupUrl)}`;
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>TalkDate Printable Flyer — ${camp.city}</title>
+<style>
+  body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: #fff; color: #1f1626; margin: 0; padding: 32px; display: flex; justify-content: center; }
+  .flyer { width: 520px; border: 4px solid #e11d48; border-radius: 28px; padding: 36px; text-align: center; background: linear-gradient(180deg, #fff1f2 0%, #ffffff 45%, #fffbeb 100%); }
+  .pill { display: inline-block; background: #be123c; color: #fff; font-weight: 800; padding: 6px 16px; border-radius: 999px; font-size: 13px; letter-spacing: 0.04em; }
+  h1 { font-size: 32px; margin: 16px 0 8px; color: #1f1626; }
+  .code { display: inline-block; background: #fef3c7; border: 2px dashed #d97706; color: #92400e; font-weight: 900; font-size: 24px; padding: 10px 22px; border-radius: 14px; margin: 14px 0; }
+  @media print { .no-print { display: none; } body { padding: 0; } }
+</style>
+</head>
+<body>
+  <div class="flyer">
+    <div class="pill">TALKDATE • 19+ ${camp.city.toUpperCase()}</div>
+    <h1>${camp.theme}</h1>
+    <p style="font-size:17px;color:#5c4d63;margin:0 0 18px;"><strong>${camp.eventTime}</strong><br/>500-Word Stories • @ScreenName Privacy • Live 5-Min Video Dates</p>
+    <img src="${qrUrl}" alt="Scan to Join TalkDate" style="width:230px;height:230px;border-radius:16px;border:6px solid #fff;box-shadow:0 8px 24px rgba(0,0,0,0.12);" />
+    <div style="font-size:14px;font-weight:700;margin-top:12px;">SCAN TO JOIN FREE &amp; CLAIM +${camp.bonusTokens} TOKENS</div>
+    <div class="code">CODE: ${camp.promoCode}</div>
+    <div style="font-size:12px;color:#64748b;margin-top:14px;">${camp.landingUrl}<br/>Operated by Sarg Tech Group • Strictly 19+ Adults Only</div>
+    <div class="no-print" style="margin-top:20px;">
+      <button onclick="window.print()" style="background:#e11d48;color:#fff;border:none;padding:12px 24px;border-radius:12px;font-weight:700;cursor:pointer;">Print / Save as PDF</button>
+    </div>
+  </div>
+</body>
+</html>`;
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(html);
+});
+
+// ── Admin: list all live video events, connected lobby users, and active 1-on-1 video rooms for silent monitoring
 app.get('/api/admin/live-rooms', authMiddleware, adminMiddleware, (_req, res) => {
   const db = loadDb();
   const liveRooms = [];
