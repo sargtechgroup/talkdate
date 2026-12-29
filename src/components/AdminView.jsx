@@ -17,7 +17,9 @@ import {
   Eye,
   Printer,
   X,
-  Sliders
+  Sliders,
+  ChevronDown,
+  Megaphone
 } from 'lucide-react';
 import { apiRequest, getApiBase } from '../api.js';
 
@@ -53,6 +55,7 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
   const [campPromo, setCampPromo] = useState('');
   const [campTokens, setCampTokens] = useState(50);
   const [launchingCamp, setLaunchingCamp] = useState(false);
+  const [marketingDrawerOpen, setMarketingDrawerOpen] = useState(false);
 
   async function handleLaunchMarketingCampaign(e) {
     e.preventDefault();
@@ -581,6 +584,143 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
         </div>
       </div>
 
+      {/* Marketing Slide-Down Drawer Under Admin Dashboard */}
+      <div
+        className="card"
+        style={{
+          padding: 0,
+          overflow: 'hidden',
+          borderColor: marketingDrawerOpen ? '#fda4af' : 'var(--border)',
+          background: 'linear-gradient(135deg, #fff1f2, #ffffff 60%, #fffbeb)'
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setMarketingDrawerOpen((v) => !v)}
+          style={{
+            width: '100%',
+            padding: '14px 18px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 12,
+            textAlign: 'left'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <Megaphone size={18} color="#e11d48" />
+            <strong style={{ fontSize: '1rem', color: 'var(--text)' }}>Marketing &amp; 1-Click Campaign Drawer</strong>
+            <span className="badge badge-rose">{marketingCampaigns.length} Launched</span>
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+              {marketingDrawerOpen ? 'Click to slide up' : 'Click to slide down 1-click promo launcher, QR flyers & social scripts'}
+            </span>
+          </div>
+          <ChevronDown
+            size={18}
+            color="#be123c"
+            style={{
+              transform: marketingDrawerOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+              transition: 'transform 0.28s ease'
+            }}
+          />
+        </button>
+
+        <div
+          style={{
+            maxHeight: marketingDrawerOpen ? 1200 : 0,
+            opacity: marketingDrawerOpen ? 1 : 0,
+            overflow: 'hidden',
+            transition: 'max-height 0.35s ease, opacity 0.25s ease'
+          }}
+        >
+          <div style={{ padding: '0 18px 18px', borderTop: '1px solid #fecdd3', paddingTop: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <form onSubmit={handleLaunchMarketingCampaign} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="form-grid">
+                <div className="field">
+                  <label>Target City</label>
+                  <select value={campCity} onChange={(e) => setCampCity(e.target.value)}>
+                    <option value="Toronto, ON">Toronto, ON</option>
+                    <option value="Vancouver, BC">Vancouver, BC</option>
+                    <option value="Montreal, QC">Montreal, QC</option>
+                    <option value="Calgary, AB">Calgary, AB</option>
+                    <option value="Ottawa, ON">Ottawa, ON</option>
+                    <option value="Edmonton, AB">Edmonton, AB</option>
+                    <option value="Halifax, NS">Halifax, NS</option>
+                    <option value="Winnipeg, MB">Winnipeg, MB</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Event Time / Hook</label>
+                  <input value={campTime} onChange={(e) => setCampTime(e.target.value)} required />
+                </div>
+                <div className="field">
+                  <label>Promo Code (auto if blank)</label>
+                  <input placeholder="e.g. TORONTO50" value={campPromo} onChange={(e) => setCampPromo(e.target.value)} />
+                </div>
+                <div className="field">
+                  <label>Bonus Free Tokens</label>
+                  <input type="number" min={10} max={500} value={campTokens} onChange={(e) => setCampTokens(Number(e.target.value))} />
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                <input
+                  style={{ flex: 1, minWidth: 220 }}
+                  value={campTheme}
+                  onChange={(e) => setCampTheme(e.target.value)}
+                  placeholder="Campaign Theme / Event Title"
+                  required
+                />
+                <button type="submit" className="btn btn-primary btn-sm" disabled={launchingCamp}>
+                  {launchingCamp ? 'Launching...' : 'Launch 1-Click Campaign'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setSection('marketing');
+                    setMarketingDrawerOpen(false);
+                  }}
+                >
+                  Open Full Marketing History
+                </button>
+              </div>
+            </form>
+
+            {marketingCampaigns[0] && (
+              <div className="soft-panel" style={{ background: '#ffffff', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <strong style={{ fontSize: '0.86rem' }}>
+                    Latest Campaign: {marketingCampaigns[0].city} — {marketingCampaigns[0].promoCode} (+{marketingCampaigns[0].bonusTokens} Tokens)
+                  </strong>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <a href={marketingCampaigns[0].landingUrl} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
+                      City SEO Page
+                    </a>
+                    <button type="button" className="btn btn-gold btn-sm" onClick={() => handleOpenQrFlyer(marketingCampaigns[0].id)}>
+                      <Printer size={13} /> Print QR Flyer
+                    </button>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyMarketingText('TikTok / Reels Script', marketingCampaigns[0].assets?.tiktokScript || '')}>
+                    Copy TikTok Script
+                  </button>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyMarketingText('Reddit / Facebook Post', marketingCampaigns[0].assets?.redditFacebookPost || '')}>
+                    Copy Reddit/FB Post
+                  </button>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyMarketingText('Eventbrite Listing', marketingCampaigns[0].assets?.eventbriteListing || '')}>
+                    Copy Eventbrite
+                  </button>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyMarketingText('Influencer DM', marketingCampaigns[0].assets?.influencerDm || '')}>
+                    Copy Influencer DM
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
       {/* Sub-Navigation Tabs */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {[
@@ -610,14 +750,14 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
             <div>
-              <h3>Feature Flags Control Center (20 Features)</h3>
+              <h3>Feature Flags Control Center ({featureFlagCatalog.length} Features)</h3>
               <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
                 Activate or deactivate any feature live across Web, Android &amp; iOS as it moves out of testing. Saved to Azure Cosmos DB.
               </p>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn btn-primary btn-sm" onClick={() => handleBulkFlags(true)}>
-                Activate All 20
+                Activate All {featureFlagCatalog.length}
               </button>
               <button className="btn btn-secondary btn-sm" onClick={() => handleBulkFlags(false)}>
                 Deactivate All
