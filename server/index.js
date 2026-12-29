@@ -50,6 +50,36 @@ const MIN_BIO_WORDS = 500;
 const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
 
 const app = express();
+
+// Security HTTP Headers
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-XSS-Protection', '1; mode=block');
+  next();
+});
+
+// Auth Rate Limiter (protects login, signup, and password reset against brute-force attacks)
+const authHits = new Map();
+function authRateLimit(req, res, next) {
+  const ip = getClientIp(req);
+  const now = Date.now();
+  const windowMs = 15 * 60 * 1000;
+  const maxAttempts = 25;
+  const record = authHits.get(ip) || { count: 0, resetAt: now + windowMs };
+  if (now > record.resetAt) {
+    record.count = 0;
+    record.resetAt = now + windowMs;
+  }
+  record.count += 1;
+  authHits.set(ip, record);
+  if (record.count > maxAttempts) {
+    return res.status(429).json({ error: 'Too many attempts. Please wait a few minutes and try again.' });
+  }
+  next();
+}
+
 const corsOptions = {
   origin: true,
   credentials: true,
@@ -302,7 +332,7 @@ app.get('/api/config', (_req, res) => {
 });
 
 // ── Auth Routes ────────────────────────────────────────────────────────────
-app.post('/api/auth/register', (req, res) => {
+app.post('/api/auth/register', authRateLimit, (req, res) => {
   const {
     screenName,
     fullName,
@@ -333,6 +363,15 @@ app.post('/api/auth/register', (req, res) => {
   }
   if (!location?.trim() || !sex || !gender) {
     return res.status(400).json({ error: 'Location, sex, and gender are required.' });
+  }
+
+  const screenMod = moderateText(screenName, 'Screen Name');
+  if (!screenMod.allowed) {
+    return res.status(400).json({ error: screenMod.reason });
+  }
+  const bioMod = moderateText(bio, 'Profile Bio');
+  if (!bioMod.allowed) {
+    return res.status(400).json({ error: bioMod.reason });
   }
 
   const wordCount = countWords(bio);
@@ -466,7 +505,7 @@ app.post('/api/auth/register', (req, res) => {
   res.status(201).json({ token, user: sanitizeSelfUser(newUser) });
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', authRateLimit, (req, res) => {
   const { email, password } = req.body || {};
   const db = loadDb();
   const user = db.users.find((u) => u.email.toLowerCase() === String(email || '').trim().toLowerCase());
@@ -490,19 +529,21 @@ app.post('/api/auth/send-verification', authMiddleware, async (req, res) => {
   const user = db.users.find((u) => u.id === req.user.id);
   const code = String(Math.floor(100000 + Math.random() * 900000));
   user.emailVerifyCode = code;
+  user.emailVerifyExpires = Date.now() + 15 * 60 * 1000;
+  user.emailVerifyAttempts = 0;
   saveDb(db);
 
   const mail = await sendTransactionalEmail({
     to: user.email,
     subject: 'Verify your TalkDate Email (19+)',
-    html: `<h2>Welcome to TalkDate!</h2><p>Your 6-digit verification code is: <strong>${code}</strong></p><p>&copy; ${new Date().getFullYear()} Sarg Tech Group</p>`
+    html: `<h2>Welcome to TalkDate!</h2><p>Your 6-digit verification code is: <strong>${code}</strong> (expires in 15 minutes).</p><p>&copy; ${new Date().getFullYear()} Sarg Tech Group</p>`
   });
 
   res.json({
     sent: true,
     previewCode: mail.previewMode ? code : undefined,
     message: mail.previewMode
-      ? `Verification code generated (Email preview mode): ${code}`
+      ? `Verification code saved in DB (Email preview mode): ${code}`
       : `Verification code sent to ${user.email}`
   });
 });
@@ -511,16 +552,28 @@ app.post('/api/auth/verify-email', authMiddleware, (req, res) => {
   const { code = '' } = req.body || {};
   const db = loadDb();
   const user = db.users.find((u) => u.id === req.user.id);
-  if (!user.emailVerifyCode || String(code).trim() !== String(user.emailVerifyCode)) {
-    return res.status(400).json({ error: 'Invalid verification code.' });
+  if ((user.emailVerifyAttempts || 0) >= 5) {
+    return res.status(429).json({ error: 'Too many failed verification attempts. Request a new code.' });
+  }
+  if (
+    !user.emailVerifyCode ||
+    Date.now() > (user.emailVerifyExpires || 0) ||
+    String(code).trim() !== String(user.emailVerifyCode)
+  ) {
+    user.emailVerifyAttempts = (user.emailVerifyAttempts || 0) + 1;
+    saveDb(db);
+    return res.status(400).json({ error: 'Invalid or expired verification code.' });
   }
   user.emailVerified = true;
+  user.emailVerifiedAt = new Date().toISOString();
   delete user.emailVerifyCode;
+  delete user.emailVerifyExpires;
+  delete user.emailVerifyAttempts;
   saveDb(db);
   res.json({ user: sanitizeSelfUser(user) });
 });
 
-app.post('/api/auth/forgot-password', async (req, res) => {
+app.post('/api/auth/forgot-password', authRateLimit, async (req, res) => {
   const { email = '' } = req.body || {};
   const db = loadDb();
   const user = db.users.find((u) => u.email.toLowerCase() === String(email).trim().toLowerCase());
@@ -547,7 +600,7 @@ app.post('/api/auth/forgot-password', async (req, res) => {
   });
 });
 
-app.post('/api/auth/reset-password', (req, res) => {
+app.post('/api/auth/reset-password', authRateLimit, (req, res) => {
   const { email = '', code = '', newPassword = '' } = req.body || {};
   if (String(newPassword).length < 6) {
     return res.status(400).json({ error: 'New password must be at least 6 characters.' });

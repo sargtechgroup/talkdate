@@ -1,5 +1,18 @@
-// AI Event, Chat & Safety Moderation Engine
-// Filters racism/hate speech, harassment, explicit/NSFW content, scams, and personal info leaks.
+// AI Event, Chat, Profile & Safety Moderation Engine
+// Normalizes leetspeak/obfuscation (e.g. b!tch, f*ck, sh1t, n1gger) and blocks
+// racism/hate speech, profanity/verbal abuse, harassment, explicit/NSFW, scams, and doxxing.
+
+function normalizeForFilter(text = '') {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[@4]/g, 'a')
+    .replace(/[3]/g, 'e')
+    .replace(/[1!|]/g, 'i')
+    .replace(/[0]/g, 'o')
+    .replace(/[$5]/g, 's')
+    .replace(/[7]/g, 't')
+    .replace(/[*_.\-]+/g, '');
+}
 
 const MODERATION_RULES = [
   {
@@ -10,10 +23,17 @@ const MODERATION_RULES = [
     reason: 'Racist language or hate speech is strictly prohibited on TalkDate.'
   },
   {
+    category: 'Profanity / Verbal Abuse',
+    severity: 'medium',
+    pattern:
+      /\b(bitch|bitches|fuck|fucker|fucking|motherfucker|shit|bullshit|asshole|cunt|dickhead|bastard|whore|slut|dumbass|jackass|prick|twat|pussy)\b/i,
+    reason: 'Profanity and abusive language are not allowed on TalkDate. Keep conversations respectful.'
+  },
+  {
     category: 'Harassment / Threats',
     severity: 'high',
     pattern:
-      /\b(kill\s+yourself|kys|i\s+will\s+kill|rape|molest|underage|minor\s+dating|worthless\s+trash|shut\s+up\s+bitch|stupid\s+whore|dumb\s+slut|faggot|tranny|retard)\b/i,
+      /\b(kill\s+yourself|kys|i\s+will\s+kill|rape|molest|underage|minor\s+dating|worthless\s+trash|faggot|tranny|retard|retarded)\b/i,
     reason: 'Harassment, slurs, or threatening behavior is not permitted.'
   },
   {
@@ -39,11 +59,13 @@ const MODERATION_RULES = [
 ];
 
 export function moderateText(text = '', context = 'general') {
-  const input = String(text || '').trim();
-  if (!input) return { allowed: true, flagged: false, category: null, reason: null, severity: 'none' };
+  const raw = String(text || '').trim();
+  if (!raw) return { allowed: true, flagged: false, category: null, reason: null, severity: 'none' };
+
+  const normalized = normalizeForFilter(raw);
 
   for (const rule of MODERATION_RULES) {
-    if (rule.pattern.test(input)) {
+    if (rule.pattern.test(raw) || rule.pattern.test(normalized)) {
       return {
         allowed: false,
         flagged: true,
@@ -57,7 +79,7 @@ export function moderateText(text = '', context = 'general') {
   return { allowed: true, flagged: false, category: null, reason: null, severity: 'none' };
 }
 
-export async function moderateVideoFrame({ frameDataUrl = '', skinRatio = 0 } = {}) {
+export async function moderateVideoFrame({ frameDataUrl = '' } = {}) {
   const geminiKey = process.env.GEMINI_API_KEY;
   if (geminiKey && frameDataUrl && frameDataUrl.startsWith('data:image/')) {
     try {
@@ -98,11 +120,9 @@ export async function moderateVideoFrame({ frameDataUrl = '', skinRatio = 0 } = 
         }
       }
     } catch {
-      // fall through to built-in heuristic monitor
+      // fall through
     }
   }
 
-  // Only flag visual frames when real AI Vision (GEMINI_API_KEY) confirms a violation.
-  // Never trigger false positives from warm indoor lighting, walls, or close-up faces via RGB color heuristics.
   return { safe: true, severity: 'none', reason: 'Verified appropriate' };
 }
