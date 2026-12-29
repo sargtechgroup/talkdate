@@ -54,6 +54,27 @@ import { LEGAL_DOCS, COMPANY_NAME } from '../shared/legalContent.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+// Load local .env for development (Azure App Service env vars always take precedence)
+const localEnvPath = path.join(__dirname, '..', '.env');
+if (fs.existsSync(localEnvPath)) {
+  const envLines = fs.readFileSync(localEnvPath, 'utf8').split(/\r?\n/);
+  for (const line of envLines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    let val = trimmed.slice(eqIdx + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (key && process.env[key] === undefined) {
+      process.env[key] = val;
+    }
+  }
+}
+
 const UPLOADS_DIR = process.env.WEBSITE_INSTANCE_ID
   ? '/home/data/talkdate/uploads'
   : path.join(__dirname, 'uploads');
