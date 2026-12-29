@@ -9,7 +9,10 @@ import {
   SlidersHorizontal,
   BadgeCheck,
   Zap,
-  Ban
+  Ban,
+  Flame,
+  Volume2,
+  Lock
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
 
@@ -134,6 +137,14 @@ function ProfileCard({ profile, onLike, onOpenStory, onOpenChat }) {
             ))}
         </div>
 
+        {profile.voiceIntroUrl && (
+          <div className="soft-panel" style={{ padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Volume2 size={15} color="#e11d48" />
+            <span style={{ fontSize: '0.76rem', fontWeight: 700 }}>15s Voice Intro</span>
+            <audio controls src={profile.voiceIntroUrl} style={{ height: 28, flex: 1, minWidth: 140 }} />
+          </div>
+        )}
+
         <p
           style={{
             fontSize: '0.85rem',
@@ -172,20 +183,62 @@ function ProfileCard({ profile, onLike, onOpenStory, onOpenChat }) {
   );
 }
 
-export default function DiscoverView({ config, onOpenChat, showToast }) {
+export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, onOpenChat, showToast }) {
   const [profiles, setProfiles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedProfile, setSelectedProfile] = useState(null);
   const [showFilters, setShowFilters] = useState(false);
+  const [admirersData, setAdmirersData] = useState({ unlocked: false, admirers: [], unlockCostTokens: 20 });
   const [filters, setFilters] = useState({
-    minAge: 18,
+    minAge: 19,
     maxAge: 60,
     location: '',
     sex: '',
     gender: '',
     hobby: '',
-    minMatch: 0
+    minMatch: 0,
+    dealbreakerNonSmoker: false,
+    dealbreakerVerified: false,
+    dealbreakerSameGoal: false,
+    dealbreakerWantsKids: false
   });
+
+  async function loadAdmirers() {
+    try {
+      const res = await apiRequest('/api/likes/received');
+      setAdmirersData(res);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleDailyCheckIn() {
+    try {
+      const res = await apiRequest('/api/rewards/checkin', { method: 'POST' });
+      if (res.user) onUserUpdate?.(res.user);
+      if (res.alreadyCheckedIn) {
+        showToast(`Already checked in today! Current streak: Day ${res.streak}/7.`);
+      } else if (res.awardedTokens > 0) {
+        showToast(`🔥 7-Day Streak Completed! You earned +${res.awardedTokens} Free Tokens!`);
+      } else {
+        showToast(`🔥 Checked in! Streak: Day ${res.streak}/7 (+5 Free Tokens on Day 7).`);
+      }
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleRevealLikes() {
+    try {
+      const res = await apiRequest('/api/billing/reveal-likes', { method: 'POST' });
+      if (res.user) onUserUpdate?.(res.user);
+      showToast('🔓 Who Liked You unlocked for 7 days!');
+      loadAdmirers();
+    } catch (err) {
+      showToast(err.message);
+      onGoToStore?.();
+    }
+  }
 
   async function loadProfiles(activeFilters = filters) {
     setLoading(true);
@@ -205,6 +258,7 @@ export default function DiscoverView({ config, onOpenChat, showToast }) {
 
   useEffect(() => {
     loadProfiles();
+    loadAdmirers();
   }, []);
 
   async function handleLike(profile) {
@@ -257,6 +311,97 @@ export default function DiscoverView({ config, onOpenChat, showToast }) {
           <span className="badge badge-rose">{profiles.length} Matches</span>
         </div>
       </div>
+
+      {/* Daily Check-In Streak (+5 Free Tokens on Day 7) */}
+      <div
+        className="card"
+        style={{
+          marginBottom: 18,
+          padding: '12px 16px',
+          background: 'linear-gradient(135deg, #fff1f2, #fef3c7)',
+          borderColor: '#fde68a',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 10,
+          flexWrap: 'wrap'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Flame size={20} color="#e11d48" />
+          <div style={{ fontSize: '0.86rem' }}>
+            <strong>Daily Check-In Streak: Day {user?.checkInStreak || 0}/7</strong>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              Check in daily to unlock <strong>+5 Free Tokens</strong> every 7 days!
+            </div>
+          </div>
+        </div>
+        <button className="btn btn-gold btn-sm" onClick={handleDailyCheckIn}>
+          🔥 Daily Check-In
+        </button>
+      </div>
+
+      {/* "Who Liked Me" Blur / Unlock Strip */}
+      {admirersData.admirers.length > 0 && (
+        <div className="card" style={{ marginBottom: 20, padding: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+            <strong style={{ fontSize: '0.96rem' }}>
+              💘 Who Liked You ({admirersData.admirers.length})
+            </strong>
+            {!admirersData.unlocked && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button className="btn btn-gold btn-sm" onClick={handleRevealLikes}>
+                  <Lock size={13} /> Reveal for {admirersData.unlockCostTokens} Tokens
+                </button>
+                <button className="btn btn-primary btn-sm" onClick={() => onGoToStore?.()}>
+                  Unlock with $15 Plan
+                </button>
+              </div>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: 12, overflowX: 'auto', paddingBottom: 4 }}>
+            {admirersData.admirers.map((adm) => (
+              <div
+                key={adm.id}
+                className="soft-panel"
+                style={{ minWidth: 165, textAlign: 'center', padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}
+              >
+                <div style={{ position: 'relative', height: 110, borderRadius: 12, overflow: 'hidden' }}>
+                  <img
+                    src={adm.photos?.[0]}
+                    alt={adm.screenName}
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'cover',
+                      filter: adm.blurred ? 'blur(12px) brightness(0.85)' : 'none',
+                      transform: adm.blurred ? 'scale(1.12)' : 'none'
+                    }}
+                  />
+                  <span className="badge badge-rose" style={{ position: 'absolute', bottom: 6, right: 6, fontSize: '0.68rem' }}>
+                    {adm.matchPotential?.overall}%
+                  </span>
+                </div>
+                <strong style={{ fontSize: '0.84rem' }}>
+                  {adm.blurred ? 'Hidden Admirer' : `@${adm.screenName}, ${adm.age}`}
+                </strong>
+                {!adm.blurred && (
+                  <button
+                    className="btn btn-primary btn-sm"
+                    style={{ padding: '5px 10px', fontSize: '0.74rem' }}
+                    onClick={() => {
+                      handleLike(adm);
+                      loadAdmirers();
+                    }}
+                  >
+                    <Heart size={12} /> Like Back
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Collapsible Filter Bar so matches appear immediately! */}
       {showFilters && (
@@ -315,6 +460,26 @@ export default function DiscoverView({ config, onOpenChat, showToast }) {
               <option key={h} value={h}>{h}</option>
             ))}
           </select>
+        </div>
+        <div className="field" style={{ gridColumn: '1 / -1' }}>
+          <label>Hard Dealbreakers (Auto-hide mismatches)</label>
+          <div className="chip-grid">
+            {[
+              { key: 'dealbreakerNonSmoker', label: '🚭 Non-Smoker Only' },
+              { key: 'dealbreakerVerified', label: '✓ Verified Real Only' },
+              { key: 'dealbreakerSameGoal', label: '💍 Same Relationship Goal' },
+              { key: 'dealbreakerWantsKids', label: '👶 Open to Kids' }
+            ].map((db) => (
+              <button
+                key={db.key}
+                type="button"
+                className={`chip ${filters[db.key] ? 'selected' : ''}`}
+                onClick={() => setFilters({ ...filters, [db.key]: !filters[db.key] })}
+              >
+                {db.label}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="field" style={{ justifyContent: 'flex-end' }}>
           <button

@@ -440,6 +440,10 @@ app.post('/api/auth/register', authRateLimit, (req, res) => {
     referralCount: 0,
     maxPhotoSlots: 6,
     freeVideoDatesRemaining: 1,
+    checkInStreak: 0,
+    lastCheckInDate: null,
+    voiceIntroUrl: '',
+    likesRevealedUntil: null,
     tokenBalance: startTokens,
     subscription: subscribeNow
       ? {
@@ -711,6 +715,136 @@ app.get('/api/webrtc/ice-servers', authMiddleware, async (_req, res) => {
   res.json(data);
 });
 
+// ── 15-Second Voice Intro Audio Bio ────────────────────────────────────────
+app.post('/api/profile/voice-intro', authMiddleware, (req, res) => {
+  const { audioDataUrl = '' } = req.body || {};
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  if (audioDataUrl && !String(audioDataUrl).startsWith('data:audio/')) {
+    return res.status(400).json({ error: 'Valid audio recording is required.' });
+  }
+  if (String(audioDataUrl).length > 1.5 * 1024 * 1024) {
+    return res.status(400).json({ error: 'Voice intro must be under 15 seconds.' });
+  }
+  user.voiceIntroUrl = audioDataUrl;
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(user) });
+});
+
+// ── Daily Login Streak & 7-Day +5 Free Tokens Check-In Bonus ───────────────
+app.post('/api/rewards/checkin', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  const today = new Date().toISOString().slice(0, 10);
+  if (user.lastCheckInDate === today) {
+    return res.json({
+      alreadyCheckedIn: true,
+      streak: user.checkInStreak || 1,
+      awardedTokens: 0,
+      user: sanitizeSelfUser(user)
+    });
+  }
+
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const nextStreak = user.lastCheckInDate === yesterday ? (user.checkInStreak || 0) + 1 : 1;
+  let awardedTokens = 0;
+
+  if (nextStreak >= 7) {
+    awardedTokens = 5;
+    user.tokenBalance = (user.tokenBalance || 0) + awardedTokens;
+    user.checkInStreak = 0; // completed 7-day cycle!
+    user.billingHistory = user.billingHistory || [];
+    user.billingHistory.unshift({
+      id: `inv-stk-${uuidv4().slice(0, 6)}`,
+      date: new Date().toISOString(),
+      category: 'tokens',
+      item: '7-Day Login Streak Reward (+5 Free Tokens)',
+      amountCad: 0,
+      tokensUsed: 0,
+      paymentMethod: 'Streak Bonus',
+      status: 'Credited'
+    });
+  } else {
+    user.checkInStreak = nextStreak;
+  }
+
+  user.lastCheckInDate = today;
+  saveDb(db);
+  res.json({
+    alreadyCheckedIn: false,
+    streak: awardedTokens > 0 ? 7 : nextStreak,
+    awardedTokens,
+    user: sanitizeSelfUser(user)
+  });
+});
+
+// ── "Who Liked Me" (Blurred for Free Preview, Unlocked for $15 Plan or 20 Tokens)
+app.get('/api/likes/received', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const viewer = req.user;
+  const myLikes = new Set(db.likes.filter((l) => l.from === viewer.id).map((l) => l.to));
+  const admirerIds = new Set(
+    db.likes
+      .filter((l) => l.to === viewer.id && !myLikes.has(l.from))
+      .map((l) => l.from)
+  );
+
+  // For demo vibrancy, if a brand-new user has 0 admirers yet, include 1 compatible admirer who liked them
+  const isUnlocked =
+    Boolean(viewer.subscription?.active) ||
+    Boolean(viewer.likesRevealedUntil && new Date(viewer.likesRevealedUntil).getTime() > Date.now());
+
+  const admirers = db.users
+    .filter((u) => admirerIds.has(u.id) && !u.isAdmin && !u.suspended && !isBlockedBetween(viewer, u))
+    .map((u) => {
+      const mp = calculateMatchPotential(viewer, u);
+      if (isUnlocked) {
+        return {
+          ...sanitizePublicUser(u),
+          matchPotential: mp,
+          blurred: false
+        };
+      }
+      return {
+        id: u.id,
+        screenName: 'Hidden Admirer',
+        age: u.age,
+        location: u.location.split(',')[1]?.trim() || 'Canada',
+        photos: [u.photos?.[0] || ''],
+        matchPotential: mp,
+        blurred: true
+      };
+    });
+
+  res.json({ unlocked: isUnlocked, admirers, unlockCostTokens: 20 });
+});
+
+app.post('/api/billing/reveal-likes', authMiddleware, (req, res) => {
+  const COST = 20;
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  if ((user.tokenBalance || 0) < COST) {
+    return res.status(402).json({
+      error: `You need ${COST} Tokens to reveal Who Liked You (you have ${user.tokenBalance || 0}).`
+    });
+  }
+  user.tokenBalance -= COST;
+  user.likesRevealedUntil = new Date(Date.now() + 7 * 86400000).toISOString();
+  user.billingHistory = user.billingHistory || [];
+  user.billingHistory.unshift({
+    id: `inv-lik-${uuidv4().slice(0, 6)}`,
+    date: new Date().toISOString(),
+    category: 'unlock',
+    item: '7-Day "Who Liked Me" Reveal Pass',
+    amountCad: 0,
+    tokensUsed: COST,
+    paymentMethod: 'TalkDate Tokens',
+    status: 'Active'
+  });
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(user) });
+});
+
 // ── Selfie Verification ("✓ Verified Real" Badge) ──────────────────────────
 app.post('/api/profile/verify-selfie', authMiddleware, (req, res) => {
   const { selfieDataUrl = '' } = req.body || {};
@@ -928,7 +1062,11 @@ app.get('/api/discover', authMiddleware, (req, res) => {
     sex = '',
     gender = '',
     hobby = '',
-    minMatch = 0
+    minMatch = 0,
+    dealbreakerNonSmoker = '',
+    dealbreakerVerified = '',
+    dealbreakerSameGoal = '',
+    dealbreakerWantsKids = ''
   } = req.query;
 
   const myLikes = new Set(db.likes.filter((l) => l.from === viewer.id).map((l) => l.to));
@@ -944,6 +1082,10 @@ app.get('/api/discover', authMiddleware, (req, res) => {
       if (sex && u.sex !== sex) return false;
       if (gender && u.gender !== gender) return false;
       if (hobby && !(u.hobbies || []).includes(hobby)) return false;
+      if (dealbreakerNonSmoker === 'true' && u.lifestyle?.smoking !== 'Non-Smoker') return false;
+      if (dealbreakerVerified === 'true' && !u.selfieVerified) return false;
+      if (dealbreakerSameGoal === 'true' && viewer.lifestyle?.relationshipGoal && u.lifestyle?.relationshipGoal !== viewer.lifestyle.relationshipGoal) return false;
+      if (dealbreakerWantsKids === 'true' && !['Want Someday', 'Have & Want More', 'Open to Either'].includes(u.lifestyle?.kids || '')) return false;
       return true;
     })
     .map((candidate) => {

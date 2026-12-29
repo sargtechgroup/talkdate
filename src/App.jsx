@@ -479,7 +479,14 @@ export default function App() {
 
         <main className="main-container">
           {tab === 'discover' && (
-            <DiscoverView config={config} onOpenChat={openChatWith} showToast={showToast} />
+            <DiscoverView
+              user={user}
+              config={config}
+              onUserUpdate={setUser}
+              onGoToStore={() => setTab('store')}
+              onOpenChat={openChatWith}
+              showToast={showToast}
+            />
           )}
           {tab === 'video' && (
             <VideoDatingView

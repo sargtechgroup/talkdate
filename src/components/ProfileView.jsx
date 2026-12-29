@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Upload, Trash2, Save, Sliders, BadgeCheck, Camera, AlertTriangle, Star, Lock, Coins } from 'lucide-react';
+import { Upload, Trash2, Save, Sliders, BadgeCheck, Camera, AlertTriangle, Star, Lock, Coins, Mic, Square } from 'lucide-react';
 import { apiRequest, uploadPhotos, countWords } from '../api.js';
 
 export default function ProfileView({ user, config, onUserUpdate, onAccountDeleted, showToast }) {
@@ -37,6 +37,82 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
   // Self-Service Account Deletion
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState('');
+
+  // 15-Second Voice Intro Recorder
+  const [recordingVoice, setRecordingVoice] = useState(false);
+  const [voiceCountdown, setVoiceCountdown] = useState(15);
+  const [voiceUrl, setVoiceUrl] = useState(user.voiceIntroUrl || '');
+  const voiceRecRef = useRef(null);
+  const voiceTimerRef = useRef(null);
+
+  async function startVoiceRecording() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      const chunks = [];
+      rec.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        clearInterval(voiceTimerRef.current);
+        setRecordingVoice(false);
+        const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+        const reader = new FileReader();
+        reader.onloadend = async () => {
+          if (typeof reader.result === 'string') {
+            setVoiceUrl(reader.result);
+            try {
+              const res = await apiRequest('/api/profile/voice-intro', {
+                method: 'POST',
+                body: JSON.stringify({ audioDataUrl: reader.result })
+              });
+              onUserUpdate(res.user);
+              showToast('🎙️ 15-Second Voice Intro saved to your profile!');
+            } catch (err) {
+              showToast(err.message);
+            }
+          }
+        };
+        reader.readAsDataURL(blob);
+      };
+      voiceRecRef.current = rec;
+      setVoiceCountdown(15);
+      setRecordingVoice(true);
+      rec.start();
+      voiceTimerRef.current = setInterval(() => {
+        setVoiceCountdown((c) => {
+          if (c <= 1) {
+            if (voiceRecRef.current?.state === 'recording') voiceRecRef.current.stop();
+            return 0;
+          }
+          return c - 1;
+        });
+      }, 1000);
+    } catch {
+      showToast('Microphone permission is needed to record your 15-second Voice Intro.');
+    }
+  }
+
+  function stopVoiceRecording() {
+    if (voiceRecRef.current?.state === 'recording') {
+      voiceRecRef.current.stop();
+    }
+  }
+
+  async function removeVoiceIntro() {
+    try {
+      const res = await apiRequest('/api/profile/voice-intro', {
+        method: 'POST',
+        body: JSON.stringify({ audioDataUrl: '' })
+      });
+      setVoiceUrl('');
+      onUserUpdate(res.user);
+      showToast('Voice Intro removed.');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
 
   async function openSelfieCamera() {
     setShowSelfieModal(true);
@@ -215,6 +291,37 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
         <button type="submit" className="btn btn-primary" disabled={saving || words < minWords}>
           <Save size={16} /> {saving ? 'Saving...' : 'Save Changes'}
         </button>
+      </div>
+
+      {/* 15-Second Voice Intro Audio Bio */}
+      <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+        <div style={{ flex: 1, minWidth: 220 }}>
+          <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Mic size={17} color="#e11d48" /> 15-Second Voice Intro
+          </strong>
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+            Let matches hear your laugh &amp; personality before chatting or video dating.
+          </div>
+          {voiceUrl && (
+            <audio controls src={voiceUrl} style={{ marginTop: 10, width: '100%', maxWidth: 320, height: 36 }} />
+          )}
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {recordingVoice ? (
+            <button type="button" className="btn btn-primary btn-sm" onClick={stopVoiceRecording}>
+              <Square size={14} /> Stop Recording (0:{String(voiceCountdown).padStart(2, '0')})
+            </button>
+          ) : (
+            <button type="button" className="btn btn-primary btn-sm" onClick={startVoiceRecording}>
+              <Mic size={14} /> {voiceUrl ? 'Re-Record 15s Voice' : 'Record 15s Voice Intro'}
+            </button>
+          )}
+          {voiceUrl && !recordingVoice && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={removeVoiceIntro}>
+              <Trash2 size={14} />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Selfie Verification ("✓ Verified Real") */}

@@ -202,6 +202,14 @@ function migrateDbIfNeeded(db) {
       u.freeVideoDatesRemaining = 1;
       changed = true;
     }
+    if (typeof u.checkInStreak !== 'number') {
+      u.checkInStreak = 0;
+      changed = true;
+    }
+    if (typeof u.voiceIntroUrl !== 'string') {
+      u.voiceIntroUrl = '';
+      changed = true;
+    }
   }
 
   // Ensure an Admin account always exists

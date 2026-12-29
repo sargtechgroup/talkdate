@@ -72,6 +72,45 @@ const EVENT_THEMES = {
   }
 };
 
+const THEME_PROMPTS = {
+  dogs: [
+    'Dogs or cats — and what’s the cutest thing a pet has ever done?',
+    'If your dog could pick your next date spot, where are we going?',
+    'Describe your dream dog-friendly weekend road trip!',
+    'Small lap dog or giant goofy retriever — which vibe are you?'
+  ],
+  food: [
+    'What is the single best meal you have ever eaten in your life?',
+    'If we cooked dinner together tonight, what are we making?',
+    'Coffee shop date, wine bar, or street-food crawl?',
+    'What’s one food you will ALWAYS defend even if people disagree?'
+  ],
+  travel: [
+    'What is the #1 destination still sitting at the top of your bucket list?',
+    'Spontaneous carry-on trip or color-coded itinerary traveler?',
+    'Mountains & cabin, or ocean & beach sunset?',
+    'Tell me the funniest travel mishap that turned into a great story!'
+  ],
+  scifi: [
+    'What sci-fi world, movie, or video game universe would you actually live in?',
+    'Co-op gaming night, board game marathon, or sci-fi movie trilogy?',
+    'If you had a time machine for one weekend, where are you going?',
+    'What’s a nerdy passion you could happily talk about for an hour?'
+  ],
+  serious: [
+    'What does a genuinely great ordinary Sunday look like to you?',
+    'What quality do you admire most in a long-term partner?',
+    'What’s one big personal goal you’re excited about over the next 2 years?',
+    'How do you like to show affection to the people you care about?'
+  ],
+  romance: [
+    'What’s your idea of an unforgettable first date?',
+    'What instantly makes you feel comfortable with someone new?',
+    'Early bird coffee person or late-night deep conversation person?',
+    'What’s something small that always makes your day better?'
+  ]
+};
+
 const POST_DATE_TAGS = [
   'Great Conversation',
   'Made Me Laugh',
@@ -249,6 +288,7 @@ export default function VideoDatingView({
   const [videoChatMessages, setVideoChatMessages] = useState([]);
   const [videoChatInput, setVideoChatInput] = useState('');
   const [roomPanelTab, setRoomPanelTab] = useState('chat'); // 'chat' | 'roster'
+  const [promptIdx, setPromptIdx] = useState(0);
   const videoChatEndRef = useRef(null);
 
   // Post-Speed-Date Questionnaire state
@@ -1140,6 +1180,38 @@ export default function VideoDatingView({
             }}
           >
             <ShieldAlert size={18} /> {aiWarning}
+          </div>
+        )}
+
+        {/* Live Theme Conversation Prompt Card (eliminates awkward silence!) */}
+        {roomState === 'connected' && (
+          <div
+            className="card"
+            style={{
+              padding: '12px 16px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 12,
+              flexWrap: 'wrap',
+              background: '#ffffff'
+            }}
+          >
+            <div style={{ fontSize: '0.9rem' }}>
+              <span className="badge badge-gold" style={{ marginRight: 8 }}>💬 Icebreaker Prompt</span>
+              <strong>
+                {(THEME_PROMPTS[activeEvent.theme] || THEME_PROMPTS.romance)[
+                  promptIdx % (THEME_PROMPTS[activeEvent.theme] || THEME_PROMPTS.romance).length
+                ]}
+              </strong>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setPromptIdx((i) => i + 1)}
+            >
+              🎲 Next Question
+            </button>
           </div>
         )}
 
