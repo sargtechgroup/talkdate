@@ -306,7 +306,33 @@ export default function VideoDatingView({
   const [syncPrompt, setSyncPrompt] = useState(null);
   const [captionsOn, setCaptionsOn] = useState(false);
   const [liveCaptionText, setLiveCaptionText] = useState('');
+  const [inPersonMixers, setInPersonMixers] = useState([]);
+  const [activeVideoBgId, setActiveVideoBgId] = useState(user.equippedVideoBg || '');
   const speechRecRef = useRef(null);
+
+  const activeBgPack = (config?.videoBackgroundPacks || []).find((b) => b.id === activeVideoBgId);
+
+  async function loadInPersonMixers() {
+    try {
+      const res = await apiRequest('/api/in-person-mixers');
+      setInPersonMixers(res.mixers || []);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleBuyInPersonTicket(mixer, payWith = 'cad') {
+    try {
+      const res = await apiRequest(`/api/in-person-mixers/${mixer.id}/buy-ticket`, {
+        method: 'POST',
+        body: JSON.stringify({ payWith })
+      });
+      showToast(`🥂 Confirmed! Your 19+ Check-In Pass is ${res.passCode}`);
+      loadInPersonMixers();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
 
   function toggleLiveCaptions() {
     if (captionsOn) {
@@ -498,6 +524,7 @@ export default function VideoDatingView({
 
   useEffect(() => {
     loadEvents();
+    loadInPersonMixers();
     const clock = setInterval(() => setNowMs(Date.now()), 15000);
     return () => {
       clearInterval(clock);
@@ -1205,7 +1232,7 @@ export default function VideoDatingView({
           display: 'flex',
           flexDirection: 'column',
           gap: 18,
-          background: themeObj.roomBg,
+          background: (flags.videoRoomBackgrounds && activeBgPack?.bg) || themeObj.roomBg,
           borderRadius: 24,
           padding: 14,
           border: `1.5px solid ${themeObj.borderColor}`
@@ -1220,6 +1247,9 @@ export default function VideoDatingView({
               <span className="badge badge-emerald">
                 <ShieldCheck size={12} /> AI Safety Monitor Active
               </span>
+              {activeEvent.sponsorName && flags.sponsoredVideoMixers && (
+                <span className="badge badge-gold">🤝 Presented by {activeEvent.sponsorName}</span>
+              )}
               <span className="badge badge-gold">
                 <CalendarClock size={12} /> {getCountdownLabel(activeEvent.startsAt, activeEvent.endsAt, nowMs)}
               </span>
@@ -1372,6 +1402,20 @@ export default function VideoDatingView({
                 🔄 Auto-Rotate Next Round
               </label>
             )}
+            {flags.videoRoomBackgrounds && (user.ownedVideoBgs || []).length > 0 && (
+              <select
+                style={{ width: 'auto', fontSize: '0.78rem', padding: '4px 8px' }}
+                value={activeVideoBgId}
+                onChange={(e) => setActiveVideoBgId(e.target.value)}
+              >
+                <option value="">🎬 Default Theme Bg</option>
+                {(config?.videoBackgroundPacks || [])
+                  .filter((b) => (user.ownedVideoBgs || []).includes(b.id))
+                  .map((b) => (
+                    <option key={b.id} value={b.id}>{b.icon} {b.name}</option>
+                  ))}
+              </select>
+            )}
           </div>
         )}
         <div className="video-stage">
@@ -1386,7 +1430,13 @@ export default function VideoDatingView({
 
           {/* Local Camera (Picture-in-Picture corner on mobile!) */}
           <div className="video-tile video-tile-local-pip">
-            <video ref={localVideoRef} autoPlay muted playsInline />
+            <video
+              ref={localVideoRef}
+              autoPlay
+              muted
+              playsInline
+              style={{ filter: flags.videoRoomBackgrounds && activeBgPack?.videoFilter ? activeBgPack.videoFilter : 'none' }}
+            />
             <div className="video-label">
               <Camera size={14} color="#10b981" /> You (@{user.screenName}) {usingVirtualCam ? '• Virtual Cam' : ''}
             </div>
@@ -2028,6 +2078,11 @@ export default function VideoDatingView({
               </div>
 
               <div>
+                {evt.sponsorName && flags.sponsoredVideoMixers && (
+                  <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#b45309', marginBottom: 4 }}>
+                    🤝 SPONSORED BY {evt.sponsorName.toUpperCase()} {evt.sponsorTagline ? `• ${evt.sponsorTagline}` : ''}
+                  </div>
+                )}
                 <h3 style={{ fontSize: '1.3rem', marginBottom: 6 }}>{evt.title}</h3>
                 <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>{evt.subtitle}</p>
               </div>
@@ -2069,6 +2124,54 @@ export default function VideoDatingView({
           );
         })}
       </div>
+
+      {/* #48 Ticketed Live In-Person Singles Mixers ($25–$45 CAD) */}
+      {flags.inPersonMixers && inPersonMixers.length > 0 && (
+        <div style={{ marginTop: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
+            <div>
+              <h3 style={{ fontSize: '1.5rem' }}>🥂 Live In-Person 19+ Singles Mixers (Canada)</h3>
+              <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+                Real-world verified 19+ mixers hosted by TalkDate City Ambassadors — instant check-in pass included.
+              </p>
+            </div>
+            <span className="badge badge-gold">Verified 19+ Only</span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16 }}>
+            {inPersonMixers.map((mix) => (
+              <div key={mix.id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10, background: 'linear-gradient(135deg, #fffbeb, #ffffff)', borderColor: '#fde68a' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                  <span className="badge badge-rose">📍 {mix.city}</span>
+                  <span className="badge badge-gold">${mix.priceCad} CAD / {mix.priceTokens} 🪙</span>
+                </div>
+                {mix.sponsorName && (
+                  <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#b45309' }}>🤝 Sponsored by {mix.sponsorName}</div>
+                )}
+                <h4 style={{ fontSize: '1.15rem' }}>{mix.title}</h4>
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                  <div>🏛️ Venue: <strong>{mix.venue}</strong></div>
+                  <div>🗓️ {mix.dateLabel}</div>
+                  <div>🎟️ {mix.ticketsSold}/{mix.capacity} spots booked • Host: {mix.host}</div>
+                </div>
+                {mix.myTicketPass ? (
+                  <div className="soft-panel" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46', fontWeight: 800, fontSize: '0.84rem', textAlign: 'center' }}>
+                    ✓ Ticket Confirmed • Pass: <code>{mix.myTicketPass}</code>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: 8, marginTop: 'auto' }}>
+                    <button type="button" className="btn btn-primary btn-sm" style={{ flex: 1 }} onClick={() => handleBuyInPersonTicket(mix, 'cad')}>
+                      Buy Ticket (${mix.priceCad} CAD)
+                    </button>
+                    <button type="button" className="btn btn-gold btn-sm" onClick={() => handleBuyInPersonTicket(mix, 'tokens')}>
+                      {mix.priceTokens} 🪙
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {showHostModal && (
         <div className="modal-backdrop" onClick={() => setShowHostModal(false)}>

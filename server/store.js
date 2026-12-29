@@ -3,7 +3,7 @@ import path from 'path';
 import bcrypt from 'bcryptjs';
 import { MongoClient } from 'mongodb';
 import { fileURLToPath } from 'url';
-import { SEED_USERS, INITIAL_VIDEO_EVENTS, DEFAULT_FEATURE_FLAGS } from './data.js';
+import { SEED_USERS, INITIAL_VIDEO_EVENTS, DEFAULT_FEATURE_FLAGS, INITIAL_SPONSORED_SPOTS, INITIAL_IN_PERSON_MIXERS } from './data.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -158,6 +158,9 @@ function createInitialDb() {
     photoHashes: [],
     ambassadorApplications: [],
     superIntros: [],
+    profileViews: [],
+    sponsoredDateSpots: INITIAL_SPONSORED_SPOTS,
+    inPersonMixers: INITIAL_IN_PERSON_MIXERS,
     vapidKeys: null
   };
 }
@@ -331,6 +334,9 @@ function migrateDbIfNeeded(db) {
   if (!Array.isArray(db.photoHashes)) { db.photoHashes = []; changed = true; }
   if (!Array.isArray(db.ambassadorApplications)) { db.ambassadorApplications = []; changed = true; }
   if (!Array.isArray(db.superIntros)) { db.superIntros = []; changed = true; }
+  if (!Array.isArray(db.profileViews)) { db.profileViews = []; changed = true; }
+  if (!Array.isArray(db.sponsoredDateSpots)) { db.sponsoredDateSpots = INITIAL_SPONSORED_SPOTS; changed = true; }
+  if (!Array.isArray(db.inPersonMixers)) { db.inPersonMixers = INITIAL_IN_PERSON_MIXERS; changed = true; }
 
   // Prune 7-day video date recordings older than their expiresAt timestamp (NEVER purge Legal Hold)
   const beforeRec = db.videoRecordings.length;

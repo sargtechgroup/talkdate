@@ -48,8 +48,13 @@ function ProfileCard({ profile, flags, onLike, onOpenStory, onOpenChat }) {
     }
   }
 
+  const frameClass =
+    flags?.animatedProfileFrames && profile.equippedFrame
+      ? `frame-${profile.equippedFrame}`
+      : '';
+
   return (
-    <div className="profile-card">
+    <div className={`profile-card ${frameClass}`}>
       <div className="photo-stage">
         <img
           src={photos[photoIdx] || photos[0]}
@@ -236,7 +241,35 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
   const [selectedProfile, setSelectedProfile] = useState(null);
   const [showFilters, setShowFilters] = useState(false);
   const [admirersData, setAdmirersData] = useState({ unlocked: false, admirers: [], unlockCostTokens: 20 });
+  const [viewersData, setViewersData] = useState(null);
   const [successStories, setSuccessStories] = useState([]);
+
+  async function loadViewers() {
+    try {
+      const res = await apiRequest('/api/profile/viewers');
+      setViewersData(res);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleUnlockViewers() {
+    try {
+      const res = await apiRequest('/api/billing/unlock-viewers', { method: 'POST' });
+      onUserUpdate?.(res.user);
+      showToast('👀 Unlocked "Who Viewed My Profile" for 7 days!');
+      loadViewers();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function openProfileStory(profile) {
+    setSelectedProfile(profile);
+    if (profile?.id) {
+      apiRequest(`/api/profile/${profile.id}/view`, { method: 'POST' }).catch(() => {});
+    }
+  }
   const flags = config?.featureFlags || {};
   const [filters, setFilters] = useState({
     minAge: 19,
@@ -278,6 +311,7 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
     } catch {
       // ignore
     }
+    loadViewers();
   }
 
   async function handleDailyCheckIn() {
@@ -678,10 +712,47 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
               profile={p}
               flags={flags}
               onLike={handleLike}
-              onOpenStory={setSelectedProfile}
+              onOpenStory={openProfileStory}
               onOpenChat={onOpenChat}
             />
           ))}
+        </div>
+      )}
+
+      {/* #43 "See Who Viewed My Profile" (30 Tokens / 7-Day Unlock) */}
+      {flags.whoViewedMe && viewersData && (
+        <div className="card" style={{ background: 'linear-gradient(135deg, #f5f3ff, #ffffff)', borderColor: '#ddd6fe' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
+            <div>
+              <strong style={{ color: '#6d28d9' }}>👀 Who Viewed Your 500-Word Story ({viewersData.count})</strong>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                {viewersData.unlocked
+                  ? `Unlocked until ${new Date(viewersData.unlockedUntil).toLocaleDateString()} — see every @ScreenName who read your story.`
+                  : 'Curious who read your full story? Unlock every viewer for 7 days with 30 Tokens!'}
+              </div>
+            </div>
+            {!viewersData.unlocked && (
+              <button type="button" className="btn btn-gold btn-sm" onClick={handleUnlockViewers}>
+                🔓 Unlock Viewers (30 🪙 / week)
+              </button>
+            )}
+          </div>
+          {viewersData.count === 0 ? (
+            <div style={{ fontSize: '0.82rem', color: 'var(--text-soft)' }}>No story views yet — boost your profile to get more eyes on your story!</div>
+          ) : (
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              {(viewersData.viewers || []).map((v) => (
+                <div key={v.id} className="soft-panel" style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {v.photo && !v.blurred && (
+                    <img src={v.photo} alt={v.screenName} style={{ width: 30, height: 30, borderRadius: '50%', objectFit: 'cover' }} />
+                  )}
+                  <span style={{ filter: v.blurred ? 'blur(4px)' : 'none', fontWeight: 700 }}>
+                    @{v.screenName}{v.age ? `, ${v.age}` : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

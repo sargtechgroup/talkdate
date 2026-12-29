@@ -577,6 +577,24 @@ export default function ChatView({
                   <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#be123c', marginBottom: 6 }}>
                     📍 CURATED FIRST-DATE IDEAS ({activePartner.location})
                   </div>
+                  {flags.sponsoredDateSpots && (config?.sponsoredDateSpots || []).length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 8 }}>
+                      {(config.sponsoredDateSpots || []).map((sp) => (
+                        <button
+                          key={sp.id}
+                          type="button"
+                          className="soft-panel"
+                          style={{ textAlign: 'left', fontSize: '0.78rem', padding: '6px 10px', background: '#fef3c7', borderColor: '#fde68a' }}
+                          onClick={() => {
+                            setText(`Want to meet at ${sp.venueName} (${sp.city})? Official TalkDate Partner Spot — ${sp.offer}!`);
+                            setShowDatePlanner(false);
+                          }}
+                        >
+                          <strong style={{ color: '#92400e' }}>★ Official Partner: {sp.venueName} ({sp.city})</strong> — {sp.offer}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <div className="chip-grid">
                     {(
                       config?.cityDateSpots?.[activePartner.location?.split(',')[0]?.trim()] ||

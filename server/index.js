@@ -21,6 +21,8 @@ import {
   FEATURE_FLAG_CATALOG,
   DEFAULT_FEATURE_FLAGS,
   SYNC_VIDEO_PROMPTS,
+  PROFILE_FRAMES,
+  VIDEO_BACKGROUND_PACKS,
   MEMBERSHIP_PLANS,
   TOKEN_BUNDLES,
   CANADIAN_CITIES,
@@ -332,6 +334,9 @@ app.get('/api/config', (_req, res) => {
     featureFlags: db.featureFlags || DEFAULT_FEATURE_FLAGS,
     featureFlagCatalog: FEATURE_FLAG_CATALOG,
     syncVideoPrompts: SYNC_VIDEO_PROMPTS,
+    profileFrames: PROFILE_FRAMES,
+    videoBackgroundPacks: VIDEO_BACKGROUND_PACKS,
+    sponsoredDateSpots: (db.sponsoredDateSpots || []).filter((s) => s.active !== false),
     activeBroadcast: db.activeBroadcast || null,
     cities: CANADIAN_CITIES,
     sexOptions: SEX_OPTIONS,
@@ -1078,6 +1083,292 @@ app.post('/api/admin/ambassador/:id/approve', authMiddleware, adminMiddleware, (
   if (target) target.isCityAmbassador = Boolean(approved);
   saveDb(db);
   res.json({ application: entry });
+});
+
+// ── High-Revenue Monetization Pack Endpoints (Features 43–48) ──────────────
+// #43 "See Who Viewed My Profile" (30 Tokens / 7-day unlock)
+app.post('/api/profile/:targetUserId/view', authMiddleware, (req, res) => {
+  const targetId = req.params.targetUserId;
+  if (!targetId || targetId === req.user.id) return res.json({ ok: true });
+  const db = loadDb();
+  db.profileViews = db.profileViews || [];
+  // Deduplicate within 12 hours
+  const cutoff = Date.now() - 12 * 3600 * 1000;
+  const recent = db.profileViews.find(
+    (v) => v.viewerId === req.user.id && v.targetId === targetId && new Date(v.at).getTime() > cutoff
+  );
+  if (!recent) {
+    db.profileViews.unshift({
+      id: `pv-${uuidv4().slice(0, 8)}`,
+      viewerId: req.user.id,
+      targetId,
+      at: new Date().toISOString()
+    });
+    db.profileViews = db.profileViews.slice(0, 1000);
+    saveDb(db);
+  }
+  res.json({ ok: true });
+});
+
+app.get('/api/profile/viewers', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  const unlocked = Boolean(me.viewersUnlockedUntil && new Date(me.viewersUnlockedUntil).getTime() > Date.now());
+  const raw = (db.profileViews || []).filter((v) => v.targetId === me.id && v.viewerId !== me.id);
+  const seen = new Set();
+  const viewers = [];
+  for (const v of raw) {
+    if (seen.has(v.viewerId)) continue;
+    seen.add(v.viewerId);
+    const u = db.users.find((x) => x.id === v.viewerId && !x.suspended);
+    if (!u) continue;
+    viewers.push(
+      unlocked
+        ? { id: u.id, screenName: u.screenName, age: u.age, location: u.location, photo: u.photos?.[0] || '', at: v.at }
+        : { id: v.id, screenName: 'Hidden Member', blurred: true, at: v.at }
+    );
+  }
+  res.json({ unlocked, unlockedUntil: me.viewersUnlockedUntil || null, count: viewers.length, viewers: viewers.slice(0, 20) });
+});
+
+app.post('/api/billing/unlock-viewers', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  const cost = 30;
+  if ((me.tokenBalance || 0) < cost) {
+    return res.status(402).json({ error: 'You need 30 Tokens to unlock "Who Viewed My Profile" for 7 days.' });
+  }
+  me.tokenBalance -= cost;
+  me.viewersUnlockedUntil = new Date(Date.now() + 7 * 86400000).toISOString();
+  me.billingHistory = me.billingHistory || [];
+  me.billingHistory.unshift({
+    id: `inv-${uuidv4().slice(0, 8)}`,
+    date: new Date().toISOString(),
+    item: 'Who Viewed My Profile — 7-Day Unlock (30 Tokens)',
+    amountCad: 0,
+    tokensUsed: cost,
+    status: 'Paid (Tokens)'
+  });
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(me), unlockedUntil: me.viewersUnlockedUntil });
+});
+
+// #44 Animated Profile Frames & Gold Aura Borders (50–150 Tokens)
+app.post('/api/billing/buy-frame', authMiddleware, (req, res) => {
+  const { frameId } = req.body || {};
+  const frame = PROFILE_FRAMES.find((f) => f.id === frameId);
+  if (!frame) return res.status(404).json({ error: 'Profile frame not found.' });
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  me.ownedFrames = me.ownedFrames || [];
+  if (me.ownedFrames.includes(frame.id)) {
+    me.equippedFrame = frame.id;
+    saveDb(db);
+    return res.json({ user: sanitizeSelfUser(me), equipped: frame.id });
+  }
+  if ((me.tokenBalance || 0) < frame.tokens) {
+    return res.status(402).json({ error: `You need ${frame.tokens} Tokens to unlock ${frame.name}.` });
+  }
+  me.tokenBalance -= frame.tokens;
+  me.ownedFrames.push(frame.id);
+  me.equippedFrame = frame.id;
+  me.billingHistory = me.billingHistory || [];
+  me.billingHistory.unshift({
+    id: `inv-${uuidv4().slice(0, 8)}`,
+    date: new Date().toISOString(),
+    item: `Animated Profile Frame: ${frame.name} (${frame.tokens} Tokens)`,
+    amountCad: 0,
+    tokensUsed: frame.tokens,
+    status: 'Paid (Tokens)'
+  });
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(me), frame });
+});
+
+app.post('/api/profile/equip-frame', authMiddleware, (req, res) => {
+  const { frameId = '' } = req.body || {};
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  if (frameId && !(me.ownedFrames || []).includes(frameId)) {
+    return res.status(403).json({ error: 'You do not own this frame yet.' });
+  }
+  me.equippedFrame = frameId;
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(me) });
+});
+
+// #45 Custom Animated Video Room Backgrounds & Lighting Filters (40 Tokens/pack)
+app.post('/api/billing/buy-video-bg', authMiddleware, (req, res) => {
+  const { bgId } = req.body || {};
+  const pack = VIDEO_BACKGROUND_PACKS.find((b) => b.id === bgId);
+  if (!pack) return res.status(404).json({ error: 'Video background pack not found.' });
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  me.ownedVideoBgs = me.ownedVideoBgs || [];
+  if (me.ownedVideoBgs.includes(pack.id)) {
+    me.equippedVideoBg = pack.id;
+    saveDb(db);
+    return res.json({ user: sanitizeSelfUser(me), equipped: pack.id });
+  }
+  if ((me.tokenBalance || 0) < pack.tokens) {
+    return res.status(402).json({ error: `You need ${pack.tokens} Tokens to unlock ${pack.name}.` });
+  }
+  me.tokenBalance -= pack.tokens;
+  me.ownedVideoBgs.push(pack.id);
+  me.equippedVideoBg = pack.id;
+  me.billingHistory = me.billingHistory || [];
+  me.billingHistory.unshift({
+    id: `inv-${uuidv4().slice(0, 8)}`,
+    date: new Date().toISOString(),
+    item: `Video Room Background Pack: ${pack.name} (${pack.tokens} Tokens)`,
+    amountCad: 0,
+    tokensUsed: pack.tokens,
+    status: 'Paid (Tokens)'
+  });
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(me), pack });
+});
+
+app.post('/api/profile/equip-video-bg', authMiddleware, (req, res) => {
+  const { bgId = '' } = req.body || {};
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  if (bgId && !(me.ownedVideoBgs || []).includes(bgId)) {
+    return res.status(403).json({ error: 'Unlock this video background pack in the Store first.' });
+  }
+  me.equippedVideoBg = bgId;
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(me) });
+});
+
+// #46 Local Restaurant / Café / Bar Date-Spot Sponsorships ($199–$499 CAD/mo)
+app.post('/api/admin/sponsored-spots', authMiddleware, adminMiddleware, (req, res) => {
+  const { city = '', venueName = '', offer = '10% Off First Date with code TALKDATE10', monthlyFeeCad = 299 } = req.body || {};
+  if (!city.trim() || !venueName.trim()) return res.status(400).json({ error: 'City and venue name are required.' });
+  const db = loadDb();
+  db.sponsoredDateSpots = db.sponsoredDateSpots || [];
+  const spot = {
+    id: `spon-${uuidv4().slice(0, 8)}`,
+    city: city.trim(),
+    venueName: venueName.trim(),
+    offer: offer.trim(),
+    monthlyFeeCad: Number(monthlyFeeCad) || 299,
+    active: true,
+    createdAt: new Date().toISOString()
+  };
+  db.sponsoredDateSpots.unshift(spot);
+  saveDb(db);
+  res.status(201).json({ spot });
+});
+
+app.delete('/api/admin/sponsored-spots/:id', authMiddleware, adminMiddleware, (req, res) => {
+  const db = loadDb();
+  db.sponsoredDateSpots = (db.sponsoredDateSpots || []).filter((s) => s.id !== req.params.id);
+  saveDb(db);
+  res.json({ ok: true });
+});
+
+// #47 Sponsored Themed Video Mixers (Brand Partnerships)
+app.post('/api/admin/events/:eventId/sponsor', authMiddleware, adminMiddleware, (req, res) => {
+  const { sponsorName = '', sponsorTagline = '', sponsorFeeCad = 0 } = req.body || {};
+  const db = loadDb();
+  const evt = (db.videoEvents || []).find((e) => e.id === req.params.eventId);
+  if (!evt) return res.status(404).json({ error: 'Event not found.' });
+  evt.sponsorName = String(sponsorName || '').trim();
+  evt.sponsorTagline = String(sponsorTagline || '').trim();
+  evt.sponsorFeeCad = Number(sponsorFeeCad) || 0;
+  saveDb(db);
+  res.json({ event: evt });
+});
+
+// #48 Ticketed Live In-Person Singles Mixers ($25–$45 CAD Eventbrite-Style Built-In)
+app.get('/api/in-person-mixers', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const mixers = (db.inPersonMixers || []).map((m) => {
+    const myTicket = (m.attendees || []).find((a) => a.userId === req.user.id);
+    return {
+      ...m,
+      attendees: undefined,
+      myTicketPass: myTicket?.passCode || null
+    };
+  });
+  res.json({ mixers });
+});
+
+app.post('/api/in-person-mixers', authMiddleware, (req, res) => {
+  if (!req.user.isAdmin && !req.user.isCityAmbassador) {
+    return res.status(403).json({ error: 'Only Site Admins or Approved City Ambassadors can host In-Person Mixers.' });
+  }
+  const { title, city, venue, dateLabel, priceCad = 35, capacity = 60, sponsorName = '' } = req.body || {};
+  if (!title?.trim() || !city?.trim() || !venue?.trim()) {
+    return res.status(400).json({ error: 'Title, city, and venue are required.' });
+  }
+  const db = loadDb();
+  db.inPersonMixers = db.inPersonMixers || [];
+  const cad = Math.max(15, Number(priceCad) || 35);
+  const mixer = {
+    id: `mix-${uuidv4().slice(0, 8)}`,
+    title: title.trim(),
+    city: city.trim(),
+    venue: venue.trim(),
+    dateLabel: dateLabel?.trim() || 'Upcoming Friday • 7:30 PM',
+    priceCad: cad,
+    priceTokens: cad * 10,
+    capacity: Math.max(10, Number(capacity) || 60),
+    ticketsSold: 0,
+    host: `@${req.user.screenName}`,
+    hostUserId: req.user.id,
+    sponsorName: sponsorName.trim(),
+    ageRange: '19+',
+    attendees: [],
+    createdAt: new Date().toISOString()
+  };
+  db.inPersonMixers.unshift(mixer);
+  saveDb(db);
+  res.status(201).json({ mixer });
+});
+
+app.post('/api/in-person-mixers/:id/buy-ticket', authMiddleware, (req, res) => {
+  const { payWith = 'cad' } = req.body || {};
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  const mixer = (db.inPersonMixers || []).find((m) => m.id === req.params.id);
+  if (!mixer) return res.status(404).json({ error: 'In-person mixer not found.' });
+  mixer.attendees = mixer.attendees || [];
+  const existing = mixer.attendees.find((a) => a.userId === me.id);
+  if (existing) return res.json({ passCode: existing.passCode, user: sanitizeSelfUser(me), alreadyOwned: true });
+  if ((mixer.ticketsSold || 0) >= (mixer.capacity || 60)) {
+    return res.status(400).json({ error: 'This In-Person Mixer is sold out!' });
+  }
+  const tokenCost = Number(mixer.priceTokens || mixer.priceCad * 10);
+  if (payWith === 'tokens') {
+    if ((me.tokenBalance || 0) < tokenCost) {
+      return res.status(402).json({ error: `You need ${tokenCost} Tokens for this ticket.` });
+    }
+    me.tokenBalance -= tokenCost;
+  }
+  const passCode = `TD-MIX-${uuidv4().slice(0, 6).toUpperCase()}`;
+  mixer.attendees.push({ userId: me.id, screenName: me.screenName, passCode, boughtAt: new Date().toISOString() });
+  mixer.ticketsSold = (mixer.ticketsSold || 0) + 1;
+  me.billingHistory = me.billingHistory || [];
+  me.billingHistory.unshift({
+    id: `inv-${uuidv4().slice(0, 8)}`,
+    date: new Date().toISOString(),
+    item: `In-Person Singles Mixer Ticket: ${mixer.title} (Pass ${passCode})`,
+    amountCad: payWith === 'tokens' ? 0 : Number(mixer.priceCad || 35),
+    tokensUsed: payWith === 'tokens' ? tokenCost : 0,
+    status: payWith === 'tokens' ? 'Paid (Tokens)' : 'Paid (CAD)'
+  });
+  if (mixer.hostUserId && mixer.hostUserId !== me.id) {
+    const hostUser = db.users.find((u) => u.id === mixer.hostUserId);
+    if (hostUser?.isCityAmbassador) {
+      const share = Math.max(5, Math.round(tokenCost * 0.15));
+      hostUser.tokenBalance = (hostUser.tokenBalance || 0) + share;
+      hostUser.ambassadorEarnings = (hostUser.ambassadorEarnings || 0) + share;
+    }
+  }
+  saveDb(db);
+  res.json({ passCode, user: sanitizeSelfUser(me) });
 });
 
 // ── Production WebRTC TURN/STUN ICE Servers ────────────────────────────────
@@ -2414,6 +2705,8 @@ app.get('/api/admin/overview', authMiddleware, adminMiddleware, (_req, res) => {
     featureFlagCatalog: FEATURE_FLAG_CATALOG,
     promoCodes: db.promoCodes || [],
     ambassadorApplications: db.ambassadorApplications || [],
+    sponsoredDateSpots: db.sponsoredDateSpots || [],
+    inPersonMixers: db.inPersonMixers || [],
     activeBroadcast: db.activeBroadcast || null,
     flaggedMessages: (db.flaggedMessages || []).slice(0, 60),
     issues: (db.issues || []).slice(0, 50),

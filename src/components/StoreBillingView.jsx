@@ -73,6 +73,32 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
     }
   }
 
+  async function handleBuyFrame(frame) {
+    try {
+      const res = await apiRequest('/api/billing/buy-frame', {
+        method: 'POST',
+        body: JSON.stringify({ frameId: frame.id })
+      });
+      onUserUpdate(res.user);
+      showToast(`✨ Equipped ${frame.name}! Your card now shines on Discover & Video Lobbies.`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleBuyVideoBg(pack) {
+    try {
+      const res = await apiRequest('/api/billing/buy-video-bg', {
+        method: 'POST',
+        body: JSON.stringify({ bgId: pack.id })
+      });
+      onUserUpdate(res.user);
+      showToast(`${pack.icon} Unlocked & equipped "${pack.name}" for your live video dates!`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
   async function handleRedeemGiftCard(e) {
     e.preventDefault();
     if (!giftCodeInput.trim()) return;
@@ -360,6 +386,74 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
                 />
                 <button type="submit" className="btn btn-primary btn-sm">Redeem</button>
               </form>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* #44 Animated Profile Frames & #45 Custom Video Room Backgrounds */}
+      {(flags.animatedProfileFrames || flags.videoRoomBackgrounds) && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          {flags.animatedProfileFrames && (
+            <div className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+                <h3 style={{ fontSize: '1.35rem' }}>✨ Animated Profile Frames &amp; Gold Aura Borders</h3>
+                <span className="badge badge-gold">Stand Out in Discover &amp; Video Lobbies</span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
+                {(config?.profileFrames || []).map((f) => {
+                  const owned = (user.ownedFrames || []).includes(f.id);
+                  const equipped = user.equippedFrame === f.id;
+                  return (
+                    <div key={f.id} className={`soft-panel ${f.cssClass}`} style={{ display: 'flex', flexDirection: 'column', gap: 6, background: '#fff' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong style={{ fontSize: '0.88rem' }}>{f.name}</strong>
+                        <span className="badge badge-gold">{f.tokens} 🪙</span>
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{f.description}</div>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${equipped ? 'btn-secondary' : 'btn-primary'}`}
+                        style={{ marginTop: 'auto' }}
+                        onClick={() => handleBuyFrame(f)}
+                      >
+                        {equipped ? '✓ Equipped' : owned ? 'Equip Frame' : `Unlock (${f.tokens} 🪙)`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {flags.videoRoomBackgrounds && (
+            <div className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+                <h3 style={{ fontSize: '1.35rem' }}>🎬 Custom Video Room Backgrounds &amp; Lighting Filters</h3>
+                <span className="badge badge-purple">40 Tokens / Pack</span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
+                {(config?.videoBackgroundPacks || []).map((b) => {
+                  const owned = (user.ownedVideoBgs || []).includes(b.id);
+                  const equipped = user.equippedVideoBg === b.id;
+                  return (
+                    <div key={b.id} className="soft-panel" style={{ background: b.bg, color: '#fff', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong style={{ fontSize: '0.88rem' }}>{b.icon} {b.name}</strong>
+                        <span className="badge badge-gold">{b.tokens} 🪙</span>
+                      </div>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${equipped ? 'btn-secondary' : 'btn-gold'}`}
+                        style={{ marginTop: 'auto' }}
+                        onClick={() => handleBuyVideoBg(b)}
+                      >
+                        {equipped ? '✓ Equipped' : owned ? 'Equip Pack' : `Unlock (${b.tokens} 🪙)`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>

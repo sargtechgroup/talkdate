@@ -36,6 +36,64 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
   const [newPromoTokens, setNewPromoTokens] = useState(50);
   const [newPromoCreator, setNewPromoCreator] = useState('');
   const [dripSubject, setDripSubject] = useState('🔥 Tonight’s Live TalkDate Video Mixer!');
+  // #46 Sponsored Date Spots + #48 In-Person Mixers Admin forms
+  const [spotCity, setSpotCity] = useState('Toronto, ON');
+  const [spotVenue, setSpotVenue] = useState('');
+  const [spotOffer, setSpotOffer] = useState('10% Off First Date with code TALKDATE10');
+  const [spotFee, setSpotFee] = useState(299);
+  const [mixTitle, setMixTitle] = useState('');
+  const [mixCity, setMixCity] = useState('Toronto, ON');
+  const [mixVenue, setMixVenue] = useState('');
+  const [mixPrice, setMixPrice] = useState(35);
+
+  async function handleAddSponsoredSpot(e) {
+    e.preventDefault();
+    if (!spotVenue.trim()) return;
+    try {
+      await apiRequest('/api/admin/sponsored-spots', {
+        method: 'POST',
+        body: JSON.stringify({ city: spotCity, venueName: spotVenue, offer: spotOffer, monthlyFeeCad: spotFee })
+      });
+      setSpotVenue('');
+      showToast('🍽️ Sponsored Partner Date-Spot added!');
+      loadOverview();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleSponsorVideoEvent(evt) {
+    const sponsorName = window.prompt(`Enter Brand Sponsor Name for "${evt.title}" (leave blank to remove):`, evt.sponsorName || '');
+    if (sponsorName === null) return;
+    const sponsorFeeCad = sponsorName ? Number(window.prompt('Flat Sponsorship Fee (CAD):', String(evt.sponsorFeeCad || 500)) || 0) : 0;
+    try {
+      await apiRequest(`/api/admin/events/${evt.id}/sponsor`, {
+        method: 'POST',
+        body: JSON.stringify({ sponsorName, sponsorFeeCad })
+      });
+      showToast(sponsorName ? `🤝 Sponsored by ${sponsorName} ($${sponsorFeeCad} CAD)!` : 'Event sponsor cleared.');
+      loadOverview();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleCreateInPersonMixer(e) {
+    e.preventDefault();
+    if (!mixTitle.trim() || !mixVenue.trim()) return;
+    try {
+      await apiRequest('/api/in-person-mixers', {
+        method: 'POST',
+        body: JSON.stringify({ title: mixTitle, city: mixCity, venue: mixVenue, priceCad: mixPrice })
+      });
+      setMixTitle('');
+      setMixVenue('');
+      showToast('🥂 Live In-Person Singles Mixer published!');
+      loadOverview();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
 
   // Invisible Admin Stealth Monitoring state (Zero notice, NOT in user list)
   const [liveRooms, setLiveRooms] = useState([]);
@@ -397,6 +455,8 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
     featureFlagCatalog = [],
     promoCodes = [],
     ambassadorApplications = [],
+    sponsoredDateSpots = [],
+    inPersonMixers = [],
     activeBroadcast = null,
     flaggedMessages = [],
     issues = [],
@@ -607,6 +667,31 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
               )}
             </div>
           </div>
+          {/* #46 Local Restaurant/Café Date-Spot Sponsorships & #48 In-Person Mixers */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+            <form className="card" onSubmit={handleAddSponsoredSpot} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <strong>🍽️ Local Date-Spot Sponsors ({sponsoredDateSpots.length} venues • ${sponsoredDateSpots.reduce((a, s) => a + Number(s.monthlyFeeCad || 0), 0)} CAD/mo)</strong>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input placeholder="City (e.g. Toronto, ON)" value={spotCity} onChange={(e) => setSpotCity(e.target.value)} />
+                <input type="number" style={{ width: 90 }} value={spotFee} onChange={(e) => setSpotFee(Number(e.target.value))} title="Monthly CAD Fee" />
+              </div>
+              <input placeholder="Venue Name (e.g. Velvet Wine Bar)" value={spotVenue} onChange={(e) => setSpotVenue(e.target.value)} required />
+              <input placeholder="10% Couple Coupon Offer" value={spotOffer} onChange={(e) => setSpotOffer(e.target.value)} />
+              <button type="submit" className="btn btn-gold btn-sm">Add Partner Date Spot</button>
+            </form>
+
+            <form className="card" onSubmit={handleCreateInPersonMixer} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <strong>🥂 Host In-Person 19+ Singles Mixer ({inPersonMixers.length} live)</strong>
+              <input placeholder="Event Title (e.g. Calgary 30+ Wine Social)" value={mixTitle} onChange={(e) => setMixTitle(e.target.value)} required />
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input placeholder="City" value={mixCity} onChange={(e) => setMixCity(e.target.value)} />
+                <input type="number" style={{ width: 85 }} value={mixPrice} onChange={(e) => setMixPrice(Number(e.target.value))} title="Ticket Price CAD" />
+              </div>
+              <input placeholder="Venue Name & Address" value={mixVenue} onChange={(e) => setMixVenue(e.target.value)} required />
+              <button type="submit" className="btn btn-primary btn-sm">Launch In-Person Mixer ($CAD)</button>
+            </form>
+          </div>
+
           <div className="card" style={{ overflowX: 'auto' }}>
             <h3 style={{ marginBottom: 12 }}>Monthly Total Profits (CAD)</h3>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
@@ -877,6 +962,13 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => handleSponsorVideoEvent(evt)}
+                    >
+                      🤝 {evt.sponsorName ? `Sponsor: ${evt.sponsorName}` : 'Add Brand Sponsor'}
+                    </button>
                     <button
                       type="button"
                       className="btn btn-gold btn-sm"

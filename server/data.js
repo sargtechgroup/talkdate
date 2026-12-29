@@ -67,7 +67,91 @@ export const FEATURE_FLAG_CATALOG = [
   { key: 'reengagementDripEmails', name: '39. CASL Re-Engagement Drip Emails', category: 'Growth', description: 'Opt-in city event & unread Likes reminders triggered via Resend.' },
   { key: 'doubleDateMixer', name: '40. Double-Date Video Mixer (2+2)', category: 'Video', description: 'Bring a wingman friend into a 4-way Double-Date Video Mixer.' },
   { key: 'cityAmbassadorHosts', name: '41. City Ambassador Host Rev-Share', category: 'Growth', description: 'Verified city hosts earn 15% Token revenue share on hosted mixers.' },
-  { key: 'shareableVibeCard', name: '42. Shareable "My TalkDate Vibe Card"', category: 'Growth', description: '1-tap privacy-safe graphic with @ScreenName, hobbies & +50 Token referral.' }
+  { key: 'shareableVibeCard', name: '42. Shareable "My TalkDate Vibe Card"', category: 'Growth', description: '1-tap privacy-safe graphic with @ScreenName, hobbies & +50 Token referral.' },
+  // ── High-Revenue Monetization Pack (Features 43–48) ──
+  { key: 'whoViewedMe', name: '43. "See Who Viewed My Profile" Unlock', category: 'Revenue', description: '30 Tokens/week unlock showing every @ScreenName who read their 500-word story.' },
+  { key: 'animatedProfileFrames', name: '44. Animated Profile Frames & Gold Auras', category: 'Revenue', description: '50–150 Token animated cosmetic frames on Discover cards & video lobbies.' },
+  { key: 'videoRoomBackgrounds', name: '45. Custom Video Room Backgrounds & Filters', category: 'Revenue', description: '40 Token packs (Fireplace, Paris Rooftop, Neon Lounge, Sunset Beach).' },
+  { key: 'sponsoredDateSpots', name: '46. Local Restaurant/Café Date-Spot Sponsors', category: 'Revenue', description: '$199–$499 CAD/mo partner venues with 10% couple coupons in Date Planner.' },
+  { key: 'sponsoredVideoMixers', name: '47. Sponsored Themed Video Mixers', category: 'Revenue', description: 'Brand partnership banners & flat-fee sponsorships on themed Video Events.' },
+  { key: 'inPersonMixers', name: '48. Ticketed Live In-Person Singles Mixers', category: 'Revenue', description: 'Built-in $25–$45 CAD event tickets with verified check-in passes.' }
+];
+
+export const PROFILE_FRAMES = [
+  { id: 'gold-aura', name: 'Gold Aura Border', tokens: 50, cssClass: 'frame-gold-aura', badge: '✨ Gold Aura', description: 'Warm gilded shimmer border that stands out in Discover.' },
+  { id: 'rose-velvet', name: 'Rose Velvet Shimmer', tokens: 75, cssClass: 'frame-rose-velvet', badge: '🌹 Velvet Rose', description: 'Romantic animated rose-pink glow around your profile card.' },
+  { id: 'neon-pulse', name: 'Electric Neon Pulse', tokens: 100, cssClass: 'frame-neon-pulse', badge: '⚡ Neon Pulse', description: 'Vibrant violet-magenta pulse that catches every eye.' },
+  { id: 'royal-diamond', name: 'Royal Diamond Crown', tokens: 150, cssClass: 'frame-royal-diamond', badge: '💎 Royal VIP', description: 'Ultra-luxury animated diamond rainbow aura for VIP members.' }
+];
+
+export const VIDEO_BACKGROUND_PACKS = [
+  { id: 'cozy-fireplace', name: 'Cozy Fireplace & Warm Glow', tokens: 40, icon: '🔥', bg: 'linear-gradient(135deg, #451a03, #7c2d12, #1c1917)', videoFilter: 'brightness(1.06) saturate(1.12) sepia(0.08)' },
+  { id: 'paris-rooftop', name: 'Paris Rooftop Twilight', tokens: 40, icon: '🗼', bg: 'linear-gradient(135deg, #1e1b4b, #4c1d95, #831843)', videoFilter: 'brightness(1.05) contrast(1.04) saturate(1.08)' },
+  { id: 'neon-lounge', name: 'Neon Cocktail Lounge', tokens: 40, icon: '🍸', bg: 'linear-gradient(135deg, #0f172a, #3b0764, #be123c)', videoFilter: 'contrast(1.08) saturate(1.18)' },
+  { id: 'sunset-beach', name: 'Golden Sunset Beach', tokens: 40, icon: '🌅', bg: 'linear-gradient(135deg, #7c2d12, #ea580c, #be185d)', videoFilter: 'brightness(1.08) sepia(0.12) saturate(1.15)' }
+];
+
+export const INITIAL_SPONSORED_SPOTS = [
+  {
+    id: 'spon-to-1',
+    city: 'Toronto, ON',
+    venueName: 'Velvet Espresso & Wine Bar',
+    offer: '10% Off First Date Bill + Free Dessert with code TALKDATE10',
+    monthlyFeeCad: 299,
+    active: true,
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: 'spon-van-1',
+    city: 'Vancouver, BC',
+    venueName: 'Harbourlight Rooftop Tapas',
+    offer: '10% Off Couple Flights with code TALKDATE10',
+    monthlyFeeCad: 349,
+    active: true,
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: 'spon-mtl-1',
+    city: 'Montreal, QC',
+    venueName: 'Bistro Saint-Laurent Candlelight',
+    offer: 'Complimentary Sparkling Toast + 10% Off (TALKDATE10)',
+    monthlyFeeCad: 249,
+    active: true,
+    createdAt: new Date().toISOString()
+  }
+];
+
+export const INITIAL_IN_PERSON_MIXERS = [
+  {
+    id: 'mix-to-1',
+    title: 'Toronto 19+ Verified Singles Rooftop Mixer',
+    city: 'Toronto, ON',
+    venue: 'Distillery District Loft Lounge',
+    dateLabel: 'Next Friday • 7:30 PM – 11:00 PM EST',
+    priceCad: 35,
+    priceTokens: 350,
+    capacity: 60,
+    ticketsSold: 18,
+    host: '@TalkDateToronto',
+    sponsorName: 'Maple Craft Spirits',
+    ageRange: '21 – 45',
+    attendees: []
+  },
+  {
+    id: 'mix-van-1',
+    title: 'Vancouver Waterfront Wine & Speed-Date Social',
+    city: 'Vancouver, BC',
+    venue: 'Coal Harbour Terrace',
+    dateLabel: 'Next Saturday • 7:00 PM – 10:30 PM PST',
+    priceCad: 39,
+    priceTokens: 390,
+    capacity: 50,
+    ticketsSold: 14,
+    host: '@TalkDateVancouver',
+    sponsorName: 'Okanagan Estate Wines',
+    ageRange: '24 – 48',
+    attendees: []
+  }
 ];
 
 export const SYNC_VIDEO_PROMPTS = [
