@@ -439,6 +439,7 @@ app.post('/api/auth/register', authRateLimit, (req, res) => {
     referralCode: myRefCode,
     referralCount: 0,
     maxPhotoSlots: 6,
+    freeVideoDatesRemaining: 1,
     tokenBalance: startTokens,
     subscription: subscribeNow
       ? {
@@ -1250,6 +1251,24 @@ app.post('/api/billing/emoji-pack', authMiddleware, (req, res) => {
   res.json({ user: sanitizeSelfUser(user), pack });
 });
 
+// Consume 1 Free Preview Video Speed-Date for non-subscribed users
+app.post('/api/video-events/use-free-preview', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  if (user.subscription?.active) {
+    return res.json({ allowed: true, user: sanitizeSelfUser(user) });
+  }
+  const remaining = Number(user.freeVideoDatesRemaining ?? 1);
+  if (remaining <= 0) {
+    return res.status(402).json({
+      error: 'You have used your 1 Free Preview Video Date! Activate the $15 CAD / 150 Token plan for unlimited video dates & chat.'
+    });
+  }
+  user.freeVideoDatesRemaining = remaining - 1;
+  saveDb(db);
+  res.json({ allowed: true, usedFreePreview: true, user: sanitizeSelfUser(user) });
+});
+
 // ── Post-Speed-Date Video Questionnaire & Mutual Connect Logic ─────────────
 app.post('/api/video-dates/questionnaire', authMiddleware, (req, res) => {
   const {
@@ -1448,6 +1467,7 @@ app.post('/api/video-events', authMiddleware, (req, res) => {
   const {
     title,
     subtitle,
+    theme = 'romance',
     locationScope = 'All Canada',
     ageRange = '21 – 45',
     roundSeconds = 300,
@@ -1484,6 +1504,7 @@ app.post('/api/video-events', authMiddleware, (req, res) => {
     id: `evt-${uuidv4().slice(0, 8)}`,
     title: title.trim(),
     subtitle: subtitle?.trim() || 'Community-hosted face-to-face video dating session',
+    theme,
     startsAt: new Date(startMs).toISOString(),
     endsAt: new Date(endMs).toISOString(),
     host: `@${req.user.screenName}`,

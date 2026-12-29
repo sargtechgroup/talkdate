@@ -21,9 +21,56 @@ import {
   Send,
   MessageCircle,
   Star,
-  ClipboardCheck
+  ClipboardCheck,
+  Gift,
+  Copy
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
+
+const EVENT_THEMES = {
+  dogs: {
+    label: '🐾 Dog Lovers',
+    cardBg: 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 55%, #ffffff 100%)',
+    borderColor: '#fde68a',
+    watermark: '🐾 🐶 🦴',
+    roomBg: 'linear-gradient(160deg, #fffbeb 0%, #fef3c7 100%)'
+  },
+  food: {
+    label: '🍷 Foodies & Wine',
+    cardBg: 'linear-gradient(135deg, #fff1f2 0%, #ffedd5 55%, #ffffff 100%)',
+    borderColor: '#fed7aa',
+    watermark: '🍷 🍝 ☕',
+    roomBg: 'linear-gradient(160deg, #fff1f2 0%, #ffedd5 100%)'
+  },
+  travel: {
+    label: '✈️ Travel & Outdoors',
+    cardBg: 'linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 55%, #ffffff 100%)',
+    borderColor: '#bae6fd',
+    watermark: '✈️ 🏔️ 🌍',
+    roomBg: 'linear-gradient(160deg, #f0f9ff 0%, #e0f2fe 100%)'
+  },
+  scifi: {
+    label: '🚀 Gaming & Sci-Fi',
+    cardBg: 'linear-gradient(135deg, #f5f3ff 0%, #ede9fe 55%, #ffffff 100%)',
+    borderColor: '#ddd6fe',
+    watermark: '🚀 🎮 🌌',
+    roomBg: 'linear-gradient(160deg, #f5f3ff 0%, #ede9fe 100%)'
+  },
+  serious: {
+    label: '💍 30+ Serious',
+    cardBg: 'linear-gradient(135deg, #fff1f2 0%, #fce7f3 55%, #ffffff 100%)',
+    borderColor: '#fbcfe8',
+    watermark: '💍 🌹 ✨',
+    roomBg: 'linear-gradient(160deg, #fff1f2 0%, #fce7f3 100%)'
+  },
+  romance: {
+    label: '💘 Classic Romance',
+    cardBg: 'linear-gradient(135deg, #fff1f2 0%, #ffe4e6 55%, #ffffff 100%)',
+    borderColor: '#fecdd3',
+    watermark: '💘 🌹 ✨',
+    roomBg: 'linear-gradient(160deg, #fff1f2 0%, #ffe4e6 100%)'
+  }
+};
 
 const POST_DATE_TAGS = [
   'Great Conversation',
@@ -268,10 +315,11 @@ export default function VideoDatingView({
     }
   }
 
-  // Host custom event modal (with From → To schedule)
+  // Host custom event modal (with From → To schedule & Room Theme)
   const [showHostModal, setShowHostModal] = useState(false);
   const [newEventTitle, setNewEventTitle] = useState('');
   const [newEventSubtitle, setNewEventSubtitle] = useState('');
+  const [newEventTheme, setNewEventTheme] = useState('dogs');
   const [newEventScope, setNewEventScope] = useState('All Canada');
   const [newEventStart, setNewEventStart] = useState(() => toLocalDateTimeInput(new Date()));
   const [newEventEnd, setNewEventEnd] = useState(() => toLocalDateTimeInput(new Date(Date.now() + 2 * 3600 * 1000)));
@@ -858,9 +906,17 @@ export default function VideoDatingView({
       return;
     }
     if (!user.subscription?.active) {
-      showToast('Activate your $15.00 CAD/month membership to enter Live Video Dating Events.');
-      onGoToStore();
-      return;
+      // Allow 1 Free Preview Video Speed-Date before prompting $15 CAD / 150 Tokens!
+      try {
+        const preview = await apiRequest('/api/video-events/use-free-preview', { method: 'POST' });
+        if (preview.usedFreePreview) {
+          showToast('🎁 Welcome to your 1 Free Preview Video Speed-Date! Upgrade anytime for unlimited dates & chat.');
+        }
+      } catch (err) {
+        showToast(err.message);
+        onGoToStore();
+        return;
+      }
     }
     setActiveEvent(evt);
     setAiWarning('');
@@ -989,6 +1045,7 @@ export default function VideoDatingView({
         body: JSON.stringify({
           title: newEventTitle,
           subtitle: newEventSubtitle,
+          theme: newEventTheme,
           locationScope: newEventScope,
           startsAt: new Date(newEventStart).toISOString(),
           endsAt: new Date(newEventEnd).toISOString(),
@@ -1010,14 +1067,25 @@ export default function VideoDatingView({
 
   if (activeEvent) {
     const showRelayImg = !remoteVideoReady && hasRelayFrame;
+    const themeObj = EVENT_THEMES[activeEvent.theme] || EVENT_THEMES.romance;
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-        {/* Event Header with From → To time & AI Safety Monitor badge */}
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 18,
+          background: themeObj.roomBg,
+          borderRadius: 24,
+          padding: 14,
+          border: `1.5px solid ${themeObj.borderColor}`
+        }}
+      >
+        {/* Event Header with Theme, From → To time & AI Safety Monitor badge */}
         <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span className="live-dot" />
-              <span className="badge badge-rose">LIVE VIDEO EVENT</span>
+              <span className="badge badge-rose">{themeObj.label}</span>
               <span className="badge badge-emerald">
                 <ShieldCheck size={12} /> AI Safety Monitor Active
               </span>
@@ -1589,6 +1657,47 @@ export default function VideoDatingView({
         </button>
       </div>
 
+      {/* Social Proof & +50 Free Tokens Referral Promo */}
+      <div
+        className="card"
+        style={{
+          marginBottom: 16,
+          padding: '14px 18px',
+          background: 'linear-gradient(135deg, #fef3c7, #fff1f2)',
+          borderColor: '#fde68a',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          flexWrap: 'wrap'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <Gift size={24} color="#d97706" />
+          <div>
+            <strong style={{ color: '#92400e', fontSize: '0.94rem' }}>
+              Bring a Single Friend to Tonight&apos;s Video Mixer — You Both Get +50 Free Tokens!
+            </strong>
+            <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              Share your code <strong>{user.referralCode}</strong> •{' '}
+              {!user.subscription?.active && (user.freeVideoDatesRemaining ?? 1) > 0
+                ? '🎁 You also have 1 Free Preview Video Speed-Date ready!'
+                : 'Unlimited Video Dating Events active with your membership.'}
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="btn btn-gold btn-sm"
+          onClick={() => {
+            navigator.clipboard?.writeText(`${window.location.origin}/?ref=${user.referralCode || ''}`).catch(() => {});
+            showToast(`Copied invite link (${user.referralCode})! Both of you earn +50 Free Tokens.`);
+          }}
+        >
+          <Copy size={14} /> Copy Invite Link
+        </button>
+      </div>
+
       {/* AI Safety Monitor Banner */}
       <div
         className="card"
@@ -1616,13 +1725,39 @@ export default function VideoDatingView({
         <span className="badge badge-emerald">24/7 AI Protected</span>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(330px, 1fr))', gap: 20 }}>
         {events.map((evt) => {
           const countdown = getCountdownLabel(evt.startsAt, evt.endsAt, nowMs);
           const isLive = evt.status === 'LIVE NOW' && countdown !== 'Event Closed';
           const isUpcoming = evt.status === 'UPCOMING';
+          const themeObj = EVENT_THEMES[evt.theme] || EVENT_THEMES.romance;
           return (
-            <div key={evt.id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14, opacity: isLive || isUpcoming ? 1 : 0.7 }}>
+            <div
+              key={evt.id}
+              className="card"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 14,
+                opacity: isLive || isUpcoming ? 1 : 0.7,
+                background: themeObj.cardBg,
+                borderColor: themeObj.borderColor,
+                position: 'relative',
+                overflow: 'hidden'
+              }}
+            >
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 10,
+                  right: 14,
+                  fontSize: '1.5rem',
+                  opacity: 0.25,
+                  pointerEvents: 'none'
+                }}
+              >
+                {themeObj.watermark}
+              </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <span className={`badge ${isLive ? 'badge-rose' : isUpcoming ? 'badge-purple' : 'badge-gold'}`}>
                   {isLive && <span className="live-dot" />} {isLive ? 'LIVE NOW' : isUpcoming ? 'UPCOMING' : 'CLOSED'}
@@ -1688,6 +1823,16 @@ export default function VideoDatingView({
                   onChange={(e) => setNewEventTitle(e.target.value)}
                   required
                 />
+              </div>
+              <div className="field">
+                <label>Event Theme &amp; Room Atmosphere</label>
+                <select value={newEventTheme} onChange={(e) => setNewEventTheme(e.target.value)}>
+                  {Object.entries(EVENT_THEMES).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="field">
                 <label>Short Description</label>

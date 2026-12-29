@@ -131,7 +131,7 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
       outdoorsiness: 7,
       romance: 8
     },
-    subscribeNow: true
+    subscribeNow: false
   });
 
   const minWords = config?.minBioWords || 500;
@@ -242,38 +242,38 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
         </div>
 
         <h1>
-          Real love built on <span className="gradient-text">depth, matrix matching</span> &amp; face-to-face video.
+          Real 19+ love built on <span className="gradient-text">500-word stories, verified trust</span> &amp; live video.
         </h1>
 
-        <p style={{ color: 'var(--text-muted)', fontSize: '1.02rem' }}>
-          No shallow 3-word bios. Every member writes a minimum 500-word story, customizes their
-          Compatibility Matrix, and can meet face-to-face inside live Video Dating Events.
+        <p style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>
+          What swipe apps don&apos;t have: <strong>Zero 3-word fake bios</strong>, privacy-first <strong>@ScreenNames</strong>,{' '}
+          <strong>✓ Verified Real selfies</strong>, AI-monitored video rooms, and <strong>1 Free Preview Video Speed-Date</strong> before you pay.
         </p>
 
         <div className="feature-grid">
           <div className="feature-item">
             <h4>
-              <Sparkles size={16} color="#fb7185" /> Match Potential Matrix
+              <ShieldCheck size={16} color="#059669" /> Trust-First Safety
             </h4>
-            <p>Weighted scoring across hobbies, lifestyle, age, location, sex, gender &amp; personality.</p>
+            <p>500-word bios, ✓ Verified Real selfies, private Legal Names &amp; zero tolerance for racism or abuse.</p>
           </div>
           <div className="feature-item">
             <h4>
-              <Video size={16} color="#38bdf8" /> Video Dating Events
+              <Video size={16} color="#0284c7" /> Themed Video Events
             </h4>
-            <p>Live face-to-face WebRTC speed-dating rooms with instant spark matching.</p>
+            <p>Dog Lovers, Foodies &amp; Travel, 30+ Serious &amp; Sci-Fi live rooms — try your 1st date free!</p>
           </div>
           <div className="feature-item">
             <h4>
-              <ShieldCheck size={16} color="#10b981" /> 500-Word Stories
+              <Sparkles size={16} color="#e11d48" /> Match Potential Matrix
             </h4>
-            <p>Intentional members who share who they really are, plus multi-photo galleries.</p>
+            <p>Browse free &amp; see weighted compatibility across hobbies, lifestyle &amp; personality sliders.</p>
           </div>
           <div className="feature-item">
             <h4>
-              <CreditCard size={16} color="#f59e0b" /> $15 CAD &amp; Paid Emojis
+              <CreditCard size={16} color="#d97706" /> $15 CAD / Tokens &amp; +50 Bonus
             </h4>
-            <p>All-access membership at $15 CAD/month plus animated Paid Emoji Packs.</p>
+            <p>Unlock chat &amp; unlimited video at $15 CAD/mo or invite a friend for +50 Free Tokens each.</p>
           </div>
         </div>
 

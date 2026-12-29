@@ -198,6 +198,10 @@ function migrateDbIfNeeded(db) {
       u.maxPhotoSlots = 6;
       changed = true;
     }
+    if (typeof u.freeVideoDatesRemaining !== 'number') {
+      u.freeVideoDatesRemaining = 1;
+      changed = true;
+    }
   }
 
   // Ensure an Admin account always exists
