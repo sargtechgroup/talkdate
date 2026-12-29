@@ -470,7 +470,7 @@ export default function ChatView({
                       onClick={handleGracefulClose}
                       title="Polite Anti-Ghosting Close"
                     >
-                      🤝 Close
+                      Close
                     </button>
                   )}
                   {flags.aiChatWingman && (
@@ -478,9 +478,9 @@ export default function ChatView({
                       type="button"
                       className="btn btn-secondary btn-sm"
                       onClick={handleLoadWingman}
-                      title="AI Conversation Wingman Icebreakers"
+                      title="Conversation Icebreakers"
                     >
-                      🤖 Wingman
+                      Icebreakers
                     </button>
                   )}
                   {flags.secondDateFollowUp && (
@@ -490,7 +490,7 @@ export default function ChatView({
                       onClick={() => handleSecondDateVote(window.confirm(`Did you feel a spark with @${activePartner.screenName}? Click OK for YES (Second Date!), or Cancel to send a kind Graceful Close.`))}
                       title="24h Second-Date Follow-Up"
                     >
-                      🎉 2nd Date?
+                      2nd Date?
                     </button>
                   )}
                   <button
@@ -641,7 +641,7 @@ export default function ChatView({
               {wingmanTips.length > 0 && (
                 <div style={{ padding: '8px 14px', background: '#f5f3ff', borderTop: '1px solid #ddd6fe', display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', color: '#6d28d9', fontWeight: 700 }}>
-                    <span>🤖 AI Conversation Wingman (Click to fill):</span>
+                    <span>Suggested Icebreakers (Click to fill):</span>
                     <button type="button" onClick={() => setWingmanTips([])}>✕</button>
                   </div>
                   {wingmanTips.map((tip, i) => (

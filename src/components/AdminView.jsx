@@ -605,7 +605,7 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
           {/* #25 Live Broadcast + #24 Creator Promo Codes + #39 CASL Drip + #41 Ambassadors */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
             <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <strong>📢 Live Broadcast Banner (All Online Users)</strong>
+              <strong>Live Broadcast Banner (All Online Users)</strong>
               {activeBroadcast && (
                 <div className="soft-panel" style={{ fontSize: '0.8rem', color: '#be123c' }}>
                   Active: &ldquo;{activeBroadcast.message}&rdquo;
@@ -629,7 +629,7 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
             </div>
 
             <form className="card" onSubmit={handleCreatePromo} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <strong>🎟️ Creator / Influencer Promo Codes ({promoCodes.length})</strong>
+              <strong>Creator / Influencer Promo Codes ({promoCodes.length})</strong>
               <div style={{ display: 'flex', gap: 6 }}>
                 <input placeholder="CODE (e.g. TORONTO50)" value={newPromoCode} onChange={(e) => setNewPromoCode(e.target.value)} />
                 <input type="number" style={{ width: 80 }} value={newPromoTokens} onChange={(e) => setNewPromoTokens(Number(e.target.value))} />
@@ -644,7 +644,7 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
             </form>
 
             <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <strong>📧 CASL Drip Email &amp; 🏙️ City Ambassadors</strong>
+              <strong>CASL Drip Email &amp; City Ambassadors</strong>
               <div style={{ display: 'flex', gap: 6 }}>
                 <input value={dripSubject} onChange={(e) => setDripSubject(e.target.value)} />
                 <button type="button" className="btn btn-secondary btn-sm" onClick={handleSendDripEmail}>
@@ -670,7 +670,7 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
           {/* #46 Local Restaurant/Café Date-Spot Sponsorships & #48 In-Person Mixers */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
             <form className="card" onSubmit={handleAddSponsoredSpot} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <strong>🍽️ Local Date-Spot Sponsors ({sponsoredDateSpots.length} venues • ${sponsoredDateSpots.reduce((a, s) => a + Number(s.monthlyFeeCad || 0), 0)} CAD/mo)</strong>
+              <strong>Local Date-Spot Sponsors ({sponsoredDateSpots.length} venues • ${sponsoredDateSpots.reduce((a, s) => a + Number(s.monthlyFeeCad || 0), 0)} CAD/mo)</strong>
               <div style={{ display: 'flex', gap: 6 }}>
                 <input placeholder="City (e.g. Toronto, ON)" value={spotCity} onChange={(e) => setSpotCity(e.target.value)} />
                 <input type="number" style={{ width: 90 }} value={spotFee} onChange={(e) => setSpotFee(Number(e.target.value))} title="Monthly CAD Fee" />
@@ -681,7 +681,7 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
             </form>
 
             <form className="card" onSubmit={handleCreateInPersonMixer} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <strong>🥂 Host In-Person 19+ Singles Mixer ({inPersonMixers.length} live)</strong>
+              <strong>Host In-Person 19+ Singles Mixer ({inPersonMixers.length} live)</strong>
               <input placeholder="Event Title (e.g. Calgary 30+ Wine Social)" value={mixTitle} onChange={(e) => setMixTitle(e.target.value)} required />
               <div style={{ display: 'flex', gap: 6 }}>
                 <input placeholder="City" value={mixCity} onChange={(e) => setMixCity(e.target.value)} />
@@ -840,7 +840,7 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
                 <div>
                   <span className="badge badge-emerald" style={{ marginBottom: 4 }}>
-                    🕵️ INVISIBLE STEALTH MODE — Not in user list • Zero notice sent
+                    INVISIBLE STEALTH MODE — Not in user list • Zero notice sent
                   </span>
                   <h3 style={{ color: '#fff', marginTop: 4 }}>
                     {stealthEvent ? `Monitoring Event: ${stealthEvent.title}` : `Monitoring Live Room: ${stealthRoomId}`}
@@ -1014,7 +1014,7 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
           {/* Archived Closed Events */}
           <div className="card">
             <h3 style={{ marginBottom: 12 }}>
-              📦 Archived Closed Events ({events.filter((e) => e.archived || e.status === 'CLOSED').length})
+              Archived Closed Events ({events.filter((e) => e.archived || e.status === 'CLOSED').length})
             </h3>
             {events.filter((e) => e.archived || e.status === 'CLOSED').length === 0 ? (
               <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
@@ -1052,7 +1052,7 @@ export default function AdminView({ wsRef, subscribeWs, onFlagsUpdated, showToas
           </div>
 
           <div className="card">
-            <h3 style={{ marginBottom: 12 }}>🎬 7-Day Temporary Video Review Archive ({videoRecordings.length})</h3>
+            <h3 style={{ marginBottom: 12 }}>7-Day Temporary Video Review Archive ({videoRecordings.length})</h3>
             <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 12 }}>
               Video date frames &amp; transcripts are saved temporarily for 7 days for Admin safety review and automatically purged after 7 days.
             </p>

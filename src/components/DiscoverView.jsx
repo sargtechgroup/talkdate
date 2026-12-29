@@ -85,7 +85,7 @@ function ProfileCard({ profile, flags, onLike, onOpenStory, onOpenChat }) {
               </span>
             )}
             {profile.goldVerified && flags?.goldIdVerification && (
-              <span className="badge badge-gold">🏅 Gold Verified</span>
+              <span className="badge badge-gold">Gold Verified</span>
             )}
             {profile.selfieVerified && (
               <span className="badge badge-emerald">
@@ -93,16 +93,16 @@ function ProfileCard({ profile, flags, onLike, onOpenStory, onOpenChat }) {
               </span>
             )}
             {flags?.activeResponseBadges && (
-              <span className="badge badge-purple">⚡ Active</span>
+              <span className="badge badge-purple">Active</span>
             )}
             {flags?.freeTonightToggle && profile.freeTonight && (
-              <span className="badge badge-emerald">🟢 Free Tonight</span>
+              <span className="badge badge-emerald">Free Tonight</span>
             )}
             {flags?.greenFlagTrustScore && (profile.topRatedVideoDater || profile.greenFlagScore >= 85) && (
-              <span className="badge badge-gold">🌟 Top-Rated Video Dater</span>
+              <span className="badge badge-gold">Top-Rated Video Dater</span>
             )}
             {flags?.locationRadiusPassport && profile.distanceKm != null && (
-              <span className="badge badge-purple">📍 ~{profile.distanceKm} km</span>
+              <span className="badge badge-purple">~{profile.distanceKm} km</span>
             )}
           </div>
         )}
@@ -139,7 +139,7 @@ function ProfileCard({ profile, flags, onLike, onOpenStory, onOpenChat }) {
           }}
         >
           <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#be123c', display: 'flex', alignItems: 'center', gap: 5 }}>
-            <Sparkles size={13} /> MATRIX MATCH POTENTIAL BREAKDOWN
+            MATRIX MATCH POTENTIAL BREAKDOWN
           </div>
           {[
             { label: 'Hobbies', val: mp.breakdown.hobbies },
@@ -174,7 +174,7 @@ function ProfileCard({ profile, flags, onLike, onOpenStory, onOpenChat }) {
 
         {flags?.aiWhyYouClick && mp.aiSummary && (
           <div className="soft-panel" style={{ fontSize: '0.8rem', padding: '9px 11px', background: '#fff1f2', borderColor: '#fecdd3' }}>
-            <strong style={{ color: '#be123c' }}>✨ Why You&apos;d Click:</strong> {mp.aiSummary}
+            <strong style={{ color: '#be123c' }}>Why You&apos;d Click:</strong> {mp.aiSummary}
           </div>
         )}
 
@@ -724,7 +724,7 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
         <div className="card" style={{ background: 'linear-gradient(135deg, #f5f3ff, #ffffff)', borderColor: '#ddd6fe' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
             <div>
-              <strong style={{ color: '#6d28d9' }}>👀 Who Viewed Your 500-Word Story ({viewersData.count})</strong>
+              <strong style={{ color: '#6d28d9' }}>Who Viewed Your 500-Word Story ({viewersData.count})</strong>
               <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                 {viewersData.unlocked
                   ? `Unlocked until ${new Date(viewersData.unlockedUntil).toLocaleDateString()} — see every @ScreenName who read your story.`
@@ -733,7 +733,7 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
             </div>
             {!viewersData.unlocked && (
               <button type="button" className="btn btn-gold btn-sm" onClick={handleUnlockViewers}>
-                🔓 Unlock Viewers (30 🪙 / week)
+                Unlock Viewers (30 Tokens / week)
               </button>
             )}
           </div>

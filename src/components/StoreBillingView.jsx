@@ -345,7 +345,7 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 16 }}>
           {flags.promoCodes && (
             <form className="card" onSubmit={handleRedeemPromo} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <span className="badge badge-purple" style={{ width: 'fit-content' }}>🎟️ CREATOR / PROMO CODE</span>
+              <span className="badge badge-purple" style={{ width: 'fit-content' }}>CREATOR / PROMO CODE</span>
               <h4 style={{ fontSize: '1.1rem' }}>Redeem a Promo Code</h4>
               <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
                 Have an influencer or launch code (try <strong>TALKDATE50</strong>)? Enter it below for instant Bonus Tokens.
@@ -363,7 +363,7 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
 
           {flags.giftCards && (
             <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <span className="badge badge-gold" style={{ width: 'fit-content' }}>🎁 GIFT CARDS (MEMBERSHIP / TOKENS)</span>
+              <span className="badge badge-gold" style={{ width: 'fit-content' }}>GIFT CARDS (MEMBERSHIP / TOKENS)</span>
               <h4 style={{ fontSize: '1.1rem' }}>Buy or Redeem a TalkDate Gift Card</h4>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button type="button" className="btn btn-gold btn-sm" onClick={() => handleBuyGiftCard('membership-1m')}>
@@ -397,7 +397,7 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
           {flags.animatedProfileFrames && (
             <div className="card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-                <h3 style={{ fontSize: '1.35rem' }}>✨ Animated Profile Frames &amp; Gold Aura Borders</h3>
+                <h3 style={{ fontSize: '1.35rem' }}>Animated Profile Frames &amp; Gold Aura Borders</h3>
                 <span className="badge badge-gold">Stand Out in Discover &amp; Video Lobbies</span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
@@ -429,7 +429,7 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
           {flags.videoRoomBackgrounds && (
             <div className="card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-                <h3 style={{ fontSize: '1.35rem' }}>🎬 Custom Video Room Backgrounds &amp; Lighting Filters</h3>
+                <h3 style={{ fontSize: '1.35rem' }}>Custom Video Room Backgrounds &amp; Lighting Filters</h3>
                 <span className="badge badge-purple">40 Tokens / Pack</span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
@@ -638,7 +638,7 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
                         disabled={busyId === `${pack.id}-cad`}
                         onClick={() => handleBuyPack(pack, 'cad')}
                       >
-                        <Sparkles size={14} /> ${pack.priceCad.toFixed(2)} CAD
+                        ${pack.priceCad.toFixed(2)} CAD
                       </button>
                     </>
                   )}

@@ -253,7 +253,7 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
     a.href = canvas.toDataURL('image/png');
     a.download = `TalkDate-VibeCard-${user.screenName}.png`;
     a.click();
-    showToast('✨ Downloaded your privacy-safe Vibe Card PNG! Share it for +50 Token referrals.');
+    showToast('Downloaded your privacy-safe Vibe Card PNG! Share it for +50 Token referrals.');
   }
 
   async function openSelfieCamera() {
@@ -491,7 +491,7 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
       {flags.goldIdVerification && (
         <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#fffbeb', borderColor: '#fde68a' }}>
           <div>
-            <strong style={{ color: '#92400e' }}>🛡️ Gold ID + Selfie Double-Verification</strong>
+            <strong style={{ color: '#92400e' }}>Gold ID + Selfie Double-Verification</strong>
             <div style={{ fontSize: '0.82rem', color: '#78350f' }}>
               {user.goldVerified
                 ? 'Your Gold Verified badge is active — highest trust tier on TalkDate!'
@@ -516,7 +516,7 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
       {flags.videoProfilePrompts && (
         <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
           <div style={{ flex: 1, minWidth: 220 }}>
-            <strong>🎬 30-Second Video Profile Prompt</strong>
+            <strong>30-Second Video Profile Prompt</strong>
             <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
               Upload a short 15–30s clip answering &ldquo;What&apos;s your ideal weekend?&rdquo; so matches see your real energy.
             </div>
@@ -534,7 +534,7 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
       {/* #14 Wingman Friend Endorsement */}
       {flags.wingmanEndorsements && (
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <strong>🤝 Wingman Friend Endorsement</strong>
+          <strong>Wingman Friend Endorsement</strong>
           <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
             Add a genuine 1-sentence vouch from a close friend to show on your Discover card.
           </div>
@@ -562,7 +562,7 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
       {flags.couplesSuccessWall && (
         <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <div>
-            <strong>💑 Pause My Profile (&ldquo;Met Someone!&rdquo; Mode)</strong>
+            <strong>Pause My Profile (&ldquo;Met Someone!&rdquo; Mode)</strong>
             <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
               Hide your card from Discover while keeping your current matches &amp; chats active. Click Save Changes after toggling.
             </div>
@@ -585,7 +585,7 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
           {flags.freeTonightToggle && (
             <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
               <div>
-                <strong>🟢 Free Tonight for Video?</strong>
+                <strong>Free Tonight for Video?</strong>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Show a live green badge on Discover (click Save Changes).</div>
               </div>
               <input
@@ -600,7 +600,7 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
           {flags.shareableVibeCard && (
             <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
               <div>
-                <strong>✨ My TalkDate Vibe Card</strong>
+                <strong>My TalkDate Vibe Card</strong>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Download a privacy-safe social card with your +50 Token code.</div>
               </div>
               <button type="button" className="btn btn-gold btn-sm" onClick={downloadVibeCard}>
@@ -611,7 +611,7 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
 
           {flags.twoFactorSessions && (
             <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <strong>🔐 2FA &amp; Active Sessions</strong>
+              <strong>2FA &amp; Active Sessions</strong>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button type="button" className={`btn btn-sm ${user.twoFactorEnabled ? 'btn-primary' : 'btn-secondary'}`} onClick={handleToggle2FA}>
                   {user.twoFactorEnabled ? '2FA Enabled ✓' : 'Enable 2FA'}
@@ -626,7 +626,7 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
           {flags.reengagementDripEmails && (
             <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
               <div>
-                <strong>📧 Event &amp; Likes Email Alerts (CASL)</strong>
+                <strong>Event &amp; Likes Email Alerts (CASL)</strong>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Receive city video mixer &amp; match reminders.</div>
               </div>
               <input
@@ -643,7 +643,7 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
       {/* #36 Values & Life Goals Deep-Dive Card */}
       {flags.valuesLifeGoalsCards && (
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <strong>💎 Values &amp; Life Goals Deep-Dive (Boosts Match Potential %)</strong>
+          <strong>Values &amp; Life Goals Deep-Dive (Boosts Match Potential %)</strong>
           <div className="form-grid">
             <select
               value={form.valuesCard?.spirituality || ''}

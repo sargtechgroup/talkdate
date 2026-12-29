@@ -1245,10 +1245,10 @@ export default function VideoDatingView({
               <span className="live-dot" />
               <span className="badge badge-rose">{themeObj.label}</span>
               <span className="badge badge-emerald">
-                <ShieldCheck size={12} /> AI Safety Monitor Active
+                <ShieldCheck size={12} /> Safety Monitor Active
               </span>
               {activeEvent.sponsorName && flags.sponsoredVideoMixers && (
-                <span className="badge badge-gold">🤝 Presented by {activeEvent.sponsorName}</span>
+                <span className="badge badge-gold">Presented by {activeEvent.sponsorName}</span>
               )}
               <span className="badge badge-gold">
                 <CalendarClock size={12} /> {getCountdownLabel(activeEvent.startsAt, activeEvent.endsAt, nowMs)}
@@ -1526,7 +1526,7 @@ export default function VideoDatingView({
                 </p>
                 {roomState !== 'waiting' && (
                   <button className="btn btn-primary" onClick={findNextMatch}>
-                    <Sparkles size={15} /> Find Face-to-Face Match Now
+                    Find Face-to-Face Match Now
                   </button>
                 )}
               </div>
@@ -1905,7 +1905,7 @@ export default function VideoDatingView({
               </p>
               {flags.aiChemistryRecap && (
                 <div className="soft-panel" style={{ textAlign: 'left', fontSize: '0.82rem', marginBottom: 16 }}>
-                  <strong style={{ color: '#be123c' }}>✨ AI Chemistry Recap:</strong>
+                  <strong style={{ color: '#be123c' }}>Match Chemistry Recap:</strong>
                   <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>
                     {mutualMatchBanner.matchPotential?.aiSummary ||
                       `Strong mutual spark with @${mutualMatchBanner.partner?.screenName}! Suggested first date: coffee & walk in ${mutualMatchBanner.partner?.location || 'your city'}.`}
@@ -2009,13 +2009,13 @@ export default function VideoDatingView({
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <ShieldCheck size={24} color="#059669" />
           <div>
-            <strong style={{ color: '#065f46', fontSize: '0.94rem' }}>AI Event Safety Monitor Active</strong>
+            <strong style={{ color: '#065f46', fontSize: '0.94rem' }}>Event Safety Monitor Active</strong>
             <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-              All event listings, chats, and live video rooms are continuously monitored by AI to block explicit content, scams, and inappropriate behavior.
+              All event listings, chats, and live video rooms are actively monitored to block explicit content, scams, and inappropriate behavior.
             </div>
           </div>
         </div>
-        <span className="badge badge-emerald">24/7 AI Protected</span>
+        <span className="badge badge-emerald">24/7 Safety Protected</span>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(330px, 1fr))', gap: 20 }}>
@@ -2056,7 +2056,7 @@ export default function VideoDatingView({
                   {isLive && <span className="live-dot" />} {isLive ? 'LIVE NOW' : isUpcoming ? 'UPCOMING' : 'CLOSED'}
                 </span>
                 <span className="badge badge-emerald">
-                  <ShieldCheck size={12} /> AI Monitored
+                  <ShieldCheck size={12} /> Safety Monitored
                 </span>
                 {evt.isGroupLounge && flags.groupIcebreakerLounges && (
                   <span className="badge badge-purple">👥 Group Lounge (4–6)</span>
@@ -2284,7 +2284,7 @@ export default function VideoDatingView({
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
-                  Verify with AI &amp; Launch Event
+                  Launch Event
                 </button>
               </div>
             </div>
