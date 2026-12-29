@@ -30,7 +30,12 @@ export default function App() {
   const [config, setConfig] = useState(null);
   const [user, setUser] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
-  const [tab, setTab] = useState('discover');
+  const [tab, setTab] = useState(() => {
+    const parts = window.location.pathname.split('/').filter(Boolean);
+    const valid = ['discover', 'video', 'chat', 'store', 'profile', 'support', 'legal', 'admin'];
+    if (parts[0] === 'u' && parts[2] && valid.includes(parts[2])) return parts[2];
+    return 'discover';
+  });
   const [chatPartner, setChatPartner] = useState(null);
   const [toast, setToast] = useState('');
   const [incomingMessage, setIncomingMessage] = useState(null);
@@ -145,6 +150,19 @@ export default function App() {
       setCheckingAuth(false);
     })();
   }, []);
+
+  // Reflect the signed-in user's UUID and active tab in the browser URL (/u/<uuid>/<tab>)
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.Capacitor?.isNativePlatform?.()) return;
+    if (user?.id) {
+      const targetPath = `/u/${encodeURIComponent(user.id)}/${tab}`;
+      if (window.location.pathname !== targetPath) {
+        window.history.replaceState({}, '', targetPath);
+      }
+    } else if (!checkingAuth && window.location.pathname.startsWith('/u/')) {
+      window.history.replaceState({}, '', '/');
+    }
+  }, [user?.id, tab, checkingAuth]);
 
   useEffect(() => {
     if (!user) return;

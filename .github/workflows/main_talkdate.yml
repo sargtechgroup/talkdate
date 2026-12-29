@@ -40,12 +40,15 @@ jobs:
 
       - name: Detect exact Azure Web App URL for Android APK
         run: |
-          RG=$(az webapp list --query "[?name=='talkdate'].resourceGroup | [0]" -o tsv || true)
-          RG=${RG:-rg-talkdate}
-          HOST=$(az webapp show --name talkdate --resource-group "$RG" --query defaultHostName -o tsv || true)
+          HOST=$(az webapp show --ids "/subscriptions/97725d42-67ca-42a4-b7af-23a8fbf12e4c/resourceGroups/rg-talkdate/providers/Microsoft.Web/sites/talkdate" --query defaultHostName -o tsv 2>/dev/null || true)
+          if [ -z "$HOST" ]; then
+            HOST=$(az webapp show --name talkdate --resource-group rg-talkdate --query defaultHostName -o tsv 2>/dev/null || true)
+          fi
           if [ -n "$HOST" ]; then
             echo "Detected live Azure API host: https://${HOST}"
             echo "VITE_API_URL=https://${HOST}" >> "$GITHUB_ENV"
+          else
+            echo "WARNING: Could not query defaultHostName; using fallback"
           fi
 
       - name: Install dependencies and build frontend

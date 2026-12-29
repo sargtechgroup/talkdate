@@ -49,13 +49,14 @@ const MIN_BIO_WORDS = 500;
 const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
 
 const app = express();
-app.use(
-  cors({
-    origin: true,
-    credentials: true,
-    allowedHeaders: ['Content-Type', 'Authorization']
-  })
-);
+const corsOptions = {
+  origin: true,
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization']
+};
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 // Stripe Webhook requires raw body before express.json()
 app.post('/api/billing/stripe-webhook', express.raw({ type: 'application/json' }), (req, res) => {
@@ -359,7 +360,7 @@ app.post('/api/auth/register', (req, res) => {
   const myRefCode = `TD-${prefix}${uuidv4().slice(0, 3).toUpperCase()}`;
 
   const newUser = {
-    id: `user-${uuidv4().slice(0, 8)}`,
+    id: uuidv4(),
     screenName: normalizedScreen,
     fullName: fullName.trim(),
     email: normalizedEmail,

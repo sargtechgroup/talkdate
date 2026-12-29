@@ -49,10 +49,16 @@ export async function apiRequest(path, options = {}) {
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const res = await fetch(`${getApiBase()}${path}`, {
-    ...options,
-    headers
-  });
+  const url = `${getApiBase()}${path}`;
+  let res;
+  try {
+    res = await fetch(url, {
+      ...options,
+      headers
+    });
+  } catch (err) {
+    throw new Error(`Failed to connect to server (${getApiBase() || window.location.origin}). Check internet connection.`);
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
