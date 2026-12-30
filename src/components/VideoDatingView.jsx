@@ -6,7 +6,9 @@ import {
   MicOff,
   PhoneOff,
   Heart,
-  Sparkles,
+  Shuffle,
+  ArrowUp,
+  SlidersHorizontal,
   Users,
   Clock,
   Plus,
@@ -27,6 +29,19 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
 import { openHelcimCheckout } from '../helcim.js';
+
+const RANDOM_EVENT_ID = 'evt-random-roulette';
+const RANDOM_GENDER_FILTERS = [
+  { value: 'Anyone', label: 'Anyone' },
+  { value: 'Woman', label: 'Women' },
+  { value: 'Man', label: 'Men' },
+  { value: 'Transgender Woman', label: 'Trans Women' },
+  { value: 'Transgender Man', label: 'Trans Men' },
+  { value: 'Non-binary', label: 'Non-binary' },
+  { value: 'Genderqueer', label: 'Genderqueer' },
+  { value: 'Two-Spirit', label: 'Two-Spirit' },
+  { value: 'Other', label: 'Other' }
+];
 
 const EVENT_THEMES = {
   dogs: {
@@ -267,11 +282,22 @@ export default function VideoDatingView({
   onRequestVideoDate,
   pendingDirectSession,
   onConsumeDirectSession,
+  openRandomTrigger = 0,
+  onConsumeRandomTrigger,
   onOpenChat,
   onGoToStore,
   showToast
 }) {
   const [events, setEvents] = useState([]);
+  const [randomOnline, setRandomOnline] = useState(0);
+  const [randomLookingFor, setRandomLookingFor] = useState(() => {
+    const prefs = Array.isArray(user?.interestedInGenders) ? user.interestedInGenders : [];
+    const valid = new Set(RANDOM_GENDER_FILTERS.map((f) => f.value));
+    const matched = prefs.filter((p) => valid.has(p) && p !== 'Anyone');
+    return matched.length > 0 ? matched : ['Anyone'];
+  });
+  const [randomSwipeAnimating, setRandomSwipeAnimating] = useState(false);
+  const [randomElapsed, setRandomElapsed] = useState(0);
   const [nowMs, setNowMs] = useState(Date.now());
   const [activeEvent, setActiveEvent] = useState(null);
   const [roomState, setRoomState] = useState('idle');
@@ -517,6 +543,24 @@ export default function VideoDatingView({
   const rtcConnectedRef = useRef(false);
   const remoteMutedRef = useRef(false);
   const micEnabledRef = useRef(true);
+  const randomLookingForRef = useRef(randomLookingFor);
+  const touchStartYRef = useRef(null);
+  const lastScrollNextAtRef = useRef(0);
+  const autoRequeueTimerRef = useRef(null);
+  const randomCardRef = useRef(null);
+
+  useEffect(() => {
+    randomLookingForRef.current = randomLookingFor;
+  }, [randomLookingFor]);
+
+  useEffect(() => {
+    if (!openRandomTrigger) return;
+    onConsumeRandomTrigger?.();
+    if (activeEventRef.current?.id === RANDOM_EVENT_ID) return;
+    setTimeout(() => {
+      randomCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+  }, [openRandomTrigger]);
 
   useEffect(() => {
     activeEventRef.current = activeEvent;
@@ -531,6 +575,9 @@ export default function VideoDatingView({
     try {
       const data = await apiRequest('/api/video-events');
       setEvents(data.events || []);
+      if (typeof data.randomVideoOnline === 'number') {
+        setRandomOnline(data.randomVideoOnline);
+      }
     } catch (err) {
       showToast(err.message);
     }
@@ -564,6 +611,10 @@ export default function VideoDatingView({
     const clock = setInterval(() => setNowMs(Date.now()), 15000);
     return () => {
       clearInterval(clock);
+      if (autoRequeueTimerRef.current) {
+        clearTimeout(autoRequeueTimerRef.current);
+        autoRequeueTimerRef.current = null;
+      }
       cleanupMediaAndRtc();
     };
   }, []);
@@ -618,6 +669,13 @@ export default function VideoDatingView({
 
   useEffect(() => {
     if (roomState !== 'connected') return;
+    if (activeEventRef.current?.id === RANDOM_EVENT_ID) {
+      setRandomElapsed(0);
+      const elapsedTimer = setInterval(() => {
+        setRandomElapsed((s) => s + 1);
+      }, 1000);
+      return () => clearInterval(elapsedTimer);
+    }
     const timer = setInterval(() => {
       setTimeLeft((t) => {
         if (t <= 1) {
@@ -632,6 +690,20 @@ export default function VideoDatingView({
     }, 1000);
     return () => clearInterval(timer);
   }, [roomState]);
+
+  useEffect(() => {
+    if (activeEvent?.id !== RANDOM_EVENT_ID) return;
+    const onKeyDown = (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        nextRandomMatch();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeEvent?.id]);
 
   function sendWs(payload) {
     if (wsRef.current && wsRef.current.readyState === 1) {
@@ -925,8 +997,18 @@ export default function VideoDatingView({
       }
 
       if (msg.type === 'lobby_update') {
+        if (msg.eventId === RANDOM_EVENT_ID && typeof msg.realConnected === 'number') {
+          setRandomOnline(msg.realConnected);
+        }
         if (Array.isArray(msg.roster)) {
           setRoomRoster(msg.roster);
+        }
+        return;
+      }
+
+      if (msg.type === 'joined_event') {
+        if (msg.eventId === RANDOM_EVENT_ID && typeof msg.onlineCount === 'number') {
+          setRandomOnline(msg.onlineCount);
         }
         return;
       }
@@ -1018,6 +1100,27 @@ export default function VideoDatingView({
             showToast(`🛡️ ${msg.reason}`);
           } else if (msg.type === 'waiting_for_partner') {
             setRoomState('waiting');
+            if (msg.eventId === RANDOM_EVENT_ID && typeof msg.onlineCount === 'number') {
+              setRandomOnline(msg.onlineCount);
+            }
+          } else if (msg.type === 'random_partner_skipped') {
+            if (autoRequeueTimerRef.current) clearTimeout(autoRequeueTimerRef.current);
+            closePeerConnection();
+            roomIdRef.current = null;
+            setRoomId(null);
+            setPartner(null);
+            setPartnerMatch(null);
+            setSparkSent(false);
+            setMutualSpark(false);
+            setVideoChatMessages([]);
+            setRandomElapsed(0);
+            setRoomState('waiting');
+            showToast('Partner moved on — finding your next random match...');
+            autoRequeueTimerRef.current = setTimeout(() => {
+              if (activeEventRef.current?.id === RANDOM_EVENT_ID) {
+                sendWs({ type: 'random_video_next', lookingFor: randomLookingForRef.current });
+              }
+            }, 700);
           } else if (msg.type === 'partner_found') {
             setRoomId(msg.roomId);
             setPartner(msg.partner);
@@ -1132,8 +1235,104 @@ export default function VideoDatingView({
     }
   }
 
+  function toggleRandomLookingFor(val) {
+    setRandomLookingFor((prev) => {
+      let next;
+      if (val === 'Anyone') {
+        next = ['Anyone'];
+      } else {
+        const withoutAny = prev.filter((x) => x !== 'Anyone');
+        if (withoutAny.includes(val)) {
+          next = withoutAny.filter((x) => x !== val);
+        } else {
+          next = [...withoutAny, val];
+        }
+        if (next.length === 0) next = ['Anyone'];
+      }
+      randomLookingForRef.current = next;
+      if (activeEventRef.current?.id === RANDOM_EVENT_ID) {
+        sendWs({ type: 'random_video_update_prefs', lookingFor: next });
+      }
+      return next;
+    });
+  }
+
+  function formatLookingForSummary(arr) {
+    if (!arr || arr.length === 0 || arr.includes('Anyone')) return 'Anyone';
+    return arr
+      .map((v) => RANDOM_GENDER_FILTERS.find((f) => f.value === v)?.label || v)
+      .join(', ');
+  }
+
+  async function startRandomVideo() {
+    if (flags.randomVideoRoulette === false) {
+      showToast('Random Video is currently paused by Site Admin.');
+      return;
+    }
+    if (!user.subscription?.active) {
+      try {
+        const preview = await apiRequest('/api/video-events/use-free-preview', { method: 'POST' });
+        if (preview.usedFreePreview) {
+          showToast('Welcome to your 1 Free Preview Video Date! Upgrade anytime for unlimited Random Video & chat.');
+        }
+      } catch (err) {
+        showToast(err.message);
+        onGoToStore();
+        return;
+      }
+    }
+    const virtualEvt = {
+      id: RANDOM_EVENT_ID,
+      title: 'Random Video Roulette',
+      subtitle: 'Instant 1-on-1 live video. Scroll up anytime for your next match.',
+      theme: 'romance',
+      status: 'LIVE NOW',
+      isRandom: true
+    };
+    setActiveEvent(virtualEvt);
+    activeEventRef.current = virtualEvt;
+    setAiWarning('');
+    setRandomElapsed(0);
+    setRoomState('waiting');
+    await startLocalMedia();
+    sendWs({ type: 'join_event', eventId: RANDOM_EVENT_ID, lookingFor: randomLookingForRef.current });
+    lastScrollNextAtRef.current = Date.now();
+    sendWs({ type: 'random_video_next', lookingFor: randomLookingForRef.current });
+  }
+
+  function nextRandomMatch(overrideLookingFor) {
+    const now = Date.now();
+    if (now - lastScrollNextAtRef.current < 750) return;
+    lastScrollNextAtRef.current = now;
+    if (autoRequeueTimerRef.current) {
+      clearTimeout(autoRequeueTimerRef.current);
+      autoRequeueTimerRef.current = null;
+    }
+    setRandomSwipeAnimating(true);
+    setTimeout(() => setRandomSwipeAnimating(false), 380);
+    closePeerConnection();
+    roomIdRef.current = null;
+    setRoomId(null);
+    setPartner(null);
+    setPartnerMatch(null);
+    setSparkSent(false);
+    setMutualSpark(false);
+    setVideoChatMessages([]);
+    setVideoChatInput('');
+    setRandomElapsed(0);
+    setRoomState('waiting');
+    sendWs({
+      type: 'random_video_next',
+      lookingFor: overrideLookingFor || randomLookingForRef.current
+    });
+  }
+
   function findNextMatch() {
     if (!activeEvent) return;
+    if (activeEvent.id === RANDOM_EVENT_ID) {
+      nextRandomMatch();
+      return;
+    }
     if (roomState === 'connected' && roomIdRef.current && partnerRef.current) {
       finishRoundAndRate();
       return;
@@ -1145,6 +1344,10 @@ export default function VideoDatingView({
   }
 
   function leaveEvent() {
+    if (autoRequeueTimerRef.current) {
+      clearTimeout(autoRequeueTimerRef.current);
+      autoRequeueTimerRef.current = null;
+    }
     cleanupMediaAndRtc();
     setActiveEvent(null);
     setPartner(null);
@@ -1153,6 +1356,7 @@ export default function VideoDatingView({
     setRoomRoster([]);
     setVideoChatMessages([]);
     setVideoChatInput('');
+    setRandomElapsed(0);
     setRoomState('idle');
     loadEvents();
   }
@@ -1264,8 +1468,11 @@ export default function VideoDatingView({
 
   const mm = String(Math.floor(timeLeft / 60)).padStart(2, '0');
   const ss = String(timeLeft % 60).padStart(2, '0');
+  const rmm = String(Math.floor(randomElapsed / 60)).padStart(2, '0');
+  const rss = String(randomElapsed % 60).padStart(2, '0');
 
   if (activeEvent) {
+    const isRandomMode = activeEvent.id === RANDOM_EVENT_ID;
     const showRelayImg = !remoteVideoReady && hasRelayFrame;
     const themeObj = EVENT_THEMES[activeEvent.theme] || EVENT_THEMES.romance;
     return (
@@ -1285,20 +1492,34 @@ export default function VideoDatingView({
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span className="live-dot" />
-              <span className="badge badge-rose">{themeObj.label}</span>
+              <span className="badge badge-rose">
+                {isRandomMode ? (
+                  <>
+                    <Shuffle size={12} /> Random Video 24/7
+                  </>
+                ) : (
+                  themeObj.label
+                )}
+              </span>
               <span className="badge badge-emerald">
                 <ShieldCheck size={12} /> Safety Monitor Active
               </span>
               {activeEvent.sponsorName && flags.sponsoredVideoMixers && (
                 <span className="badge badge-gold">Presented by {activeEvent.sponsorName}</span>
               )}
-              <span className="badge badge-gold">
-                <CalendarClock size={12} /> {getCountdownLabel(activeEvent.startsAt, activeEvent.endsAt, nowMs)}
-              </span>
+              {isRandomMode ? (
+                <span className="badge badge-gold">
+                  <Users size={12} /> {Math.max(randomOnline, 1)} Online
+                </span>
+              ) : (
+                <span className="badge badge-gold">
+                  <CalendarClock size={12} /> {getCountdownLabel(activeEvent.startsAt, activeEvent.endsAt, nowMs)}
+                </span>
+              )}
               {roomState === 'connected' && (
                 <>
                   <span className="badge badge-purple">
-                    <Clock size={12} /> Round: {mm}:{ss}
+                    <Clock size={12} /> {isRandomMode ? `Live: ${rmm}:${rss}` : `Round: ${mm}:${ss}`}
                   </span>
                   <span className={`badge ${rtcStatus === 'connected' || rtcStatus === 'relay' ? 'badge-emerald' : 'badge-purple'}`}>
                     {rtcStatus === 'connected'
@@ -1312,20 +1533,67 @@ export default function VideoDatingView({
             </div>
             <h2 style={{ fontSize: '1.5rem', marginTop: 4 }}>{activeEvent.title}</h2>
             <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-              Event Hours: <strong>{formatTimeRange(activeEvent.startsAt, activeEvent.endsAt)}</strong> (auto-closes at end time)
+              {isRandomMode ? (
+                <>
+                  Looking for: <strong>{formatLookingForSummary(randomLookingFor)}</strong> • Scroll up or press ↑ anytime for your next match
+                </>
+              ) : (
+                <>
+                  Event Hours: <strong>{formatTimeRange(activeEvent.startsAt, activeEvent.endsAt)}</strong> (auto-closes at end time)
+                </>
+              )}
             </div>
           </div>
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button className="btn btn-primary" onClick={findNextMatch}>
-              {roomState === 'connected' ? <ClipboardCheck size={15} /> : <RefreshCw size={15} />}{' '}
-              {roomState === 'connected' ? 'End Date & Rate Match' : 'Find Match'}
-            </button>
+            {isRandomMode ? (
+              <button className="btn btn-primary" onClick={() => nextRandomMatch()}>
+                <ArrowUp size={15} /> Next Match
+              </button>
+            ) : (
+              <button className="btn btn-primary" onClick={findNextMatch}>
+                {roomState === 'connected' ? <ClipboardCheck size={15} /> : <RefreshCw size={15} />}{' '}
+                {roomState === 'connected' ? 'End Date & Rate Match' : 'Find Match'}
+              </button>
+            )}
             <button className="btn btn-secondary" onClick={leaveEvent}>
               <PhoneOff size={15} /> Leave
             </button>
           </div>
         </div>
+
+        {/* Inline Looking-For Filter Bar for Random Video */}
+        {isRandomMode && (
+          <div
+            className="card"
+            style={{
+              padding: '10px 14px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              flexWrap: 'wrap',
+              background: '#ffffff'
+            }}
+          >
+            <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <SlidersHorizontal size={13} /> Looking for:
+            </span>
+            {RANDOM_GENDER_FILTERS.map((opt) => {
+              const selected = randomLookingFor.includes(opt.value);
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`chip ${selected ? 'selected' : ''}`}
+                  style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                  onClick={() => toggleRandomLookingFor(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {aiWarning && (
           <div
@@ -1460,7 +1728,41 @@ export default function VideoDatingView({
             )}
           </div>
         )}
-        <div className="video-stage">
+        <div
+          className="video-stage"
+          onTouchStart={
+            isRandomMode
+              ? (e) => {
+                  touchStartYRef.current = e.touches?.[0]?.clientY ?? null;
+                }
+              : undefined
+          }
+          onTouchEnd={
+            isRandomMode
+              ? (e) => {
+                  if (touchStartYRef.current === null) return;
+                  const endY = e.changedTouches?.[0]?.clientY ?? touchStartYRef.current;
+                  const deltaY = touchStartYRef.current - endY;
+                  touchStartYRef.current = null;
+                  if (deltaY > 55) nextRandomMatch();
+                }
+              : undefined
+          }
+          onWheel={
+            isRandomMode
+              ? (e) => {
+                  if (Math.abs(e.deltaY) > 40) nextRandomMatch();
+                }
+              : undefined
+          }
+          style={
+            isRandomMode && randomSwipeAnimating
+              ? { transform: 'translateY(-14px)', opacity: 0.65, transition: 'transform 0.25s ease, opacity 0.25s ease' }
+              : isRandomMode
+              ? { transform: 'translateY(0)', opacity: 1, transition: 'transform 0.25s ease, opacity 0.25s ease' }
+              : undefined
+          }
+        >
           {floatingReactions.map((r) => (
             <div key={r.id} className="floating-reaction" style={{ left: `${r.left}%` }}>
               <span>{r.emoji.symbol}</span>
@@ -1574,8 +1876,25 @@ export default function VideoDatingView({
                   </button>
                 )}
                 <div className="video-label">
-                  <span className="live-dot" /> @{partner.screenName}, {partner.age} • {partner.location}
+                  <span className="live-dot" /> @{partner.screenName}, {partner.age}
+                  {isRandomMode && partner.gender ? ` • ${partner.gender}` : ''} • {partner.location}
                 </div>
+                {isRandomMode && (
+                  <button
+                    type="button"
+                    onClick={() => nextRandomMatch()}
+                    className="btn btn-primary btn-sm"
+                    style={{
+                      position: 'absolute',
+                      bottom: 14,
+                      right: 14,
+                      zIndex: 10,
+                      boxShadow: '0 8px 20px rgba(0,0,0,0.32)'
+                    }}
+                  >
+                    <ArrowUp size={14} /> Scroll up for Next
+                  </button>
+                )}
                 {partnerMatch && (
                   <div className="match-pill-overlay">
                     <div className="match-pct">{partnerMatch.overall}%</div>
@@ -1585,15 +1904,23 @@ export default function VideoDatingView({
               </>
             ) : (
               <div style={{ textAlign: 'center', padding: 28, maxWidth: 380 }}>
-                <Video size={42} color="#e11d48" style={{ marginBottom: 12 }} />
+                {isRandomMode ? (
+                  <Shuffle size={42} color="#e11d48" style={{ marginBottom: 12 }} />
+                ) : (
+                  <Video size={42} color="#e11d48" style={{ marginBottom: 12 }} />
+                )}
                 <h3 style={{ marginBottom: 8 }}>
                   {roomState === 'waiting'
-                    ? 'Pairing you with a face-to-face match...'
+                    ? isRandomMode
+                      ? `Searching for ${formatLookingForSummary(randomLookingFor)}...`
+                      : 'Pairing you with a face-to-face match...'
                     : 'Ready for Face-to-Face Video Dating'}
                 </h3>
                 <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)', marginBottom: 16 }}>
                   {roomState === 'waiting'
-                    ? 'Waiting for another member in this event to click "Find Face-to-Face Match".'
+                    ? isRandomMode
+                      ? 'Stay on camera — you will connect automatically as soon as a mutual match is waiting. Swipe up or tap Next Match anytime.'
+                      : 'Waiting for another member in this event to click "Find Face-to-Face Match".'
                     : 'Click "Find Face-to-Face Match" above to be paired live on camera with another member in this event.'}
                 </p>
                 {roomState !== 'waiting' && (
@@ -1647,14 +1974,16 @@ export default function VideoDatingView({
             )}
             {roomState === 'connected' && (
               <>
-                <button
-                  className={`btn ${timeLeft <= 60 ? 'btn-gold' : 'btn-secondary'} btn-sm`}
-                  onClick={handleExtendRound}
-                  style={timeLeft <= 60 ? { fontWeight: 800, border: '2px solid #b45309' } : undefined}
-                  title="Extend this live video date by 5 minutes for both of you"
-                >
-                  +5 Mins (15 Tokens)
-                </button>
+                {!isRandomMode && (
+                  <button
+                    className={`btn ${timeLeft <= 60 ? 'btn-gold' : 'btn-secondary'} btn-sm`}
+                    onClick={handleExtendRound}
+                    style={timeLeft <= 60 ? { fontWeight: 800, border: '2px solid #b45309' } : undefined}
+                    title="Extend this live video date by 5 minutes for both of you"
+                  >
+                    +5 Mins (15 Tokens)
+                  </button>
+                )}
                 <button
                   className={`btn ${mutualSpark ? 'btn-gold' : 'btn-primary'} btn-sm`}
                   onClick={sendSpark}
@@ -2043,6 +2372,72 @@ export default function VideoDatingView({
           <Plus size={15} /> Host a Video Event
         </button>
       </div>
+
+      {/* Random Video Roulette Launcher Card (Omegle-Style Swipe-Up Instant Video) */}
+      {flags.randomVideoRoulette !== false && (
+        <div
+          ref={randomCardRef}
+          className="card"
+          style={{
+            marginBottom: 18,
+            padding: '20px 22px',
+            background: 'linear-gradient(135deg, #fff1f2 0%, #ffe4e6 45%, #fef3c7 100%)',
+            border: '1.5px solid #fda4af',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 14
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+            <div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+                <span className="badge badge-rose">
+                  <span className="live-dot" /> LIVE 24/7 • RANDOM VIDEO
+                </span>
+                <span className="badge badge-gold">
+                  <Users size={12} /> {randomOnline} Online Now
+                </span>
+                <span className="badge badge-emerald">
+                  <ShieldCheck size={12} /> 19+ Safety Protected
+                </span>
+              </div>
+              <h3 style={{ fontSize: '1.45rem', marginBottom: 4 }}>Random Video Roulette</h3>
+              <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', maxWidth: 620 }}>
+                Meet someone new face-to-face right now — pick who you want to meet and scroll up anytime for the next match. Mutual preferences only, with instant Spark to unlock Chat.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={startRandomVideo}
+              style={{ whiteSpace: 'nowrap' }}
+            >
+              <Shuffle size={16} /> Start Random Video Now
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text)' }}>
+              I&apos;m looking for:
+            </div>
+            <div className="chip-grid">
+              {RANDOM_GENDER_FILTERS.map((opt) => {
+                const selected = randomLookingFor.includes(opt.value);
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`chip ${selected ? 'selected' : ''}`}
+                    onClick={() => toggleRandomLookingFor(opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Social Proof & +50 Free Tokens Referral Promo */}
       <div

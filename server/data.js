@@ -83,7 +83,8 @@ export const FEATURE_FLAG_CATALOG = [
   { key: 'interestClubs', name: '53. Private 19+ Interest Clubs', category: 'Growth', description: 'Curated Canadian hobby & career clubs with member counts & club filters.' },
   { key: 'conversationUnlockPhotos', name: '54. Conversation-Unlock Private Photos', category: 'Safety', description: 'Lock extra photos behind 10 messages or 1 Video Date for extra privacy.' },
   { key: 'firstDateChemistryBrief', name: '55. First-Date Chemistry Brief in Chat', category: 'Chat', description: 'Private couple brief: top 3 shared passions, playful debate & 10% partner spot.' },
-  { key: 'matchmakerBot', name: '56. Match Concierge Bot (No API Key)', category: 'Matching', description: 'Built-in local natural-language concierge that finds matches & gives profile tips.' }
+  { key: 'matchmakerBot', name: '56. Match Concierge Bot (No API Key)', category: 'Matching', description: 'Built-in local natural-language concierge that finds matches & gives profile tips.' },
+  { key: 'randomVideoRoulette', name: '57. Random Video (Swipe-Up Roulette)', category: 'Video', description: 'Omegle-style instant 1-on-1 random video filtered by Woman / Man / Trans / Non-binary with scroll-up next match.' }
 ];
 
 export const MOOD_INTENTIONS = [

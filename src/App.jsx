@@ -3,6 +3,7 @@ import {
   Heart,
   Compass,
   Video,
+  Shuffle,
   MessageCircle,
   Crown,
   User,
@@ -45,6 +46,7 @@ export default function App() {
   const [incomingMessage, setIncomingMessage] = useState(null);
   const [incomingVideoRequest, setIncomingVideoRequest] = useState(null);
   const [pendingDirectSession, setPendingDirectSession] = useState(null);
+  const [openRandomTrigger, setOpenRandomTrigger] = useState(0);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [adminMenuOpen, setAdminMenuOpen] = useState(true);
   const [adminSection, setAdminSection] = useState('profits');
@@ -333,6 +335,9 @@ export default function App() {
   const navItems = [
     { id: 'discover', label: 'Discover Matches', icon: Compass },
     { id: 'video', label: 'Video Dating Events', icon: Video, live: true },
+    ...(config?.featureFlags?.randomVideoRoulette !== false
+      ? [{ id: 'random-video', label: 'Random Video', icon: Shuffle, live: true }]
+      : []),
     { id: 'chat', label: 'Messages', icon: MessageCircle },
     { id: 'store', label: 'Plans, Tokens & Receipts', icon: Crown },
     { id: 'profile', label: 'My Profile & Matrix', icon: User },
@@ -422,8 +427,15 @@ export default function App() {
             return (
               <button
                 key={item.id}
-                className={`nav-item ${tab === item.id ? 'active' : ''}`}
-                onClick={() => setTab(item.id)}
+                className={`nav-item ${tab === item.id || (item.id === 'random-video' && tab === 'video' && openRandomTrigger > 0) ? 'active' : ''}`}
+                onClick={() => {
+                  if (item.id === 'random-video') {
+                    setTab('video');
+                    setOpenRandomTrigger((n) => n + 1);
+                  } else {
+                    setTab(item.id);
+                  }
+                }}
               >
                 <Icon size={18} />
                 <span style={{ flex: 1 }}>{item.label}</span>
@@ -620,6 +632,8 @@ export default function App() {
               onRequestVideoDate={sendVideoDateRequest}
               pendingDirectSession={pendingDirectSession}
               onConsumeDirectSession={() => setPendingDirectSession(null)}
+              openRandomTrigger={openRandomTrigger}
+              onConsumeRandomTrigger={() => setOpenRandomTrigger(0)}
               onOpenChat={openChatWith}
               onGoToStore={() => setTab('store')}
               showToast={showToast}

@@ -3250,6 +3250,7 @@ app.get('/api/video-events', authMiddleware, (req, res) => {
   if (mutated) saveDb(db);
   res.json({
     events,
+    randomVideoOnline: eventLobbies.get(RANDOM_VIDEO_EVENT_ID)?.size || 0,
     aiStats: {
       monitorActive: true,
       recentFlags: (db.moderationLogs || []).slice(0, 5)
@@ -4324,6 +4325,7 @@ const clientsByUserId = new Map(); // userId -> Set<ws>
 const eventLobbies = new Map(); // eventId -> Set<ws>
 const waitingQueue = new Map(); // eventId -> Array<ws>
 const activeRooms = new Map(); // roomId -> { eventId, peers: [wsA, wsB], sparks: Set<userId>, startedAt }
+const RANDOM_VIDEO_EVENT_ID = 'evt-random-roulette';
 // Invisible Admin Stealth Monitors (NEVER added to eventLobbies, NEVER visible to users, ZERO notice)
 const stealthEventMonitors = new Map(); // eventId -> Set<ws>
 const stealthRoomMonitors = new Map(); // roomId -> Set<ws>
@@ -4399,6 +4401,43 @@ function sendToUserWs(userId, payload) {
   }
 }
 
+function normalizeLookingFor(input) {
+  const arr = Array.isArray(input) ? input : input ? [input] : [];
+  const cleaned = [...new Set(arr.map((x) => String(x || '').trim()).filter(Boolean))];
+  if (cleaned.length === 0 || cleaned.some((x) => x.toLowerCase() === 'anyone' || x.toLowerCase() === 'everyone')) {
+    return ['Anyone'];
+  }
+  return cleaned;
+}
+
+function matchesGenderPreference(lookingForArr, targetGender) {
+  if (!Array.isArray(lookingForArr) || lookingForArr.length === 0 || lookingForArr.includes('Anyone')) {
+    return true;
+  }
+  const t = String(targetGender || '').trim().toLowerCase();
+  return lookingForArr.some((pref) => {
+    const p = String(pref || '').trim().toLowerCase();
+    if (p === 'anyone' || p === 'everyone') return true;
+    if (p === 'trans' || p === 'transgender') return t.includes('trans');
+    return p === t;
+  });
+}
+
+function canPairRandomUsers(userA, lookingForA, userB, lookingForB) {
+  if (!userA || !userB) return false;
+  if (userA.id === userB.id) return true; // Allow same-user 2-tab testing
+  if (
+    (userA.blockedUserIds || []).includes(userB.id) ||
+    (userB.blockedUserIds || []).includes(userA.id)
+  ) {
+    return false;
+  }
+  return (
+    matchesGenderPreference(lookingForA, userB.gender) &&
+    matchesGenderPreference(lookingForB, userA.gender)
+  );
+}
+
 function cleanupSocketFromEvents(ws) {
   // Remove from waiting queues
   for (const [eventId, queue] of waitingQueue.entries()) {
@@ -4422,7 +4461,13 @@ function cleanupSocketFromEvents(ws) {
       for (const peer of room.peers) {
         if (peer !== ws) {
           peer.currentRoomId = null;
-          sendJson(peer, { type: 'partner_left', roomId: ws.currentRoomId });
+          if (room.eventId === RANDOM_VIDEO_EVENT_ID) {
+            peer.lastRandomPartnerId = ws.userId;
+            peer.lastRandomSkippedAt = Date.now();
+            sendJson(peer, { type: 'random_partner_skipped', roomId: ws.currentRoomId });
+          } else {
+            sendJson(peer, { type: 'partner_left', roomId: ws.currentRoomId });
+          }
         }
       }
       activeRooms.delete(ws.currentRoomId);
@@ -4508,6 +4553,28 @@ wss.on('connection', (ws) => {
     if (data.type === 'join_event') {
       cleanupSocketFromEvents(ws);
       const { eventId } = data;
+      if (eventId === RANDOM_VIDEO_EVENT_ID) {
+        if (db.featureFlags?.randomVideoRoulette === false) {
+          sendJson(ws, {
+            type: 'event_closed',
+            eventId,
+            reason: 'Random Video is currently paused by Site Admin.'
+          });
+          return;
+        }
+        ws.currentEventId = RANDOM_VIDEO_EVENT_ID;
+        ws.aiStrikes = 0;
+        ws.randomLookingFor = normalizeLookingFor(data.lookingFor);
+        if (!eventLobbies.has(RANDOM_VIDEO_EVENT_ID)) eventLobbies.set(RANDOM_VIDEO_EVENT_ID, new Set());
+        eventLobbies.get(RANDOM_VIDEO_EVENT_ID).add(ws);
+        broadcastLobbyCount(RANDOM_VIDEO_EVENT_ID);
+        sendJson(ws, {
+          type: 'joined_event',
+          eventId: RANDOM_VIDEO_EVENT_ID,
+          onlineCount: eventLobbies.get(RANDOM_VIDEO_EVENT_ID).size
+        });
+        return;
+      }
       const evt = db.videoEvents.find((e) => e.id === eventId);
       const st = evt ? getEventStatus(evt) : 'CLOSED';
       if (!evt || st !== 'LIVE NOW') {
@@ -4609,6 +4676,195 @@ wss.on('connection', (ws) => {
         type: 'ai_report_confirmed',
         reason: 'AI Safety Monitor ended the session and logged the safety report.'
       });
+      return;
+    }
+
+    if (data.type === 'random_video_update_prefs') {
+      ws.randomLookingFor = normalizeLookingFor(data.lookingFor);
+      if (ws.currentEventId === RANDOM_VIDEO_EVENT_ID && !ws.currentRoomId) {
+        const queue = waitingQueue.get(RANDOM_VIDEO_EVENT_ID) || [];
+        const candidates = queue.filter((candidate) => {
+          if (candidate === ws || candidate.readyState !== 1) return false;
+          const candUser = db.users.find((u) => u.id === candidate.userId);
+          return canPairRandomUsers(me, ws.randomLookingFor, candUser, candidate.randomLookingFor || ['Anyone']);
+        });
+        const nonRepeat = candidates.find((c) => c.userId !== ws.lastRandomPartnerId);
+        const allowRepeat =
+          candidates.length > 0 && Date.now() - (ws.lastRandomSkippedAt || 0) > 2500
+            ? candidates[0]
+            : null;
+        const partnerWs = nonRepeat || allowRepeat;
+        if (partnerWs) {
+          const selfIdx = queue.indexOf(ws);
+          if (selfIdx !== -1) queue.splice(selfIdx, 1);
+          const pIdx = queue.indexOf(partnerWs);
+          if (pIdx !== -1) queue.splice(pIdx, 1);
+
+          const roomId = `vroom-${uuidv4().slice(0, 8)}`;
+          ws.currentRoomId = roomId;
+          partnerWs.currentRoomId = roomId;
+          activeRooms.set(roomId, {
+            eventId: RANDOM_VIDEO_EVENT_ID,
+            peers: [partnerWs, ws],
+            sparks: new Set(),
+            startedAt: new Date().toISOString()
+          });
+
+          const partnerUser = db.users.find((u) => u.id === partnerWs.userId);
+          db.videoRecordings = db.videoRecordings || [];
+          db.videoRecordings.unshift({
+            id: roomId,
+            eventId: RANDOM_VIDEO_EVENT_ID,
+            eventTitle: 'Random Video Roulette',
+            participantIds: [me.id, partnerUser?.id].filter(Boolean),
+            participants: [`@${me.screenName}`, partnerUser ? `@${partnerUser.screenName}` : 'Member'],
+            startedAt: new Date().toISOString(),
+            expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+            chatTranscript: [],
+            snapshots: []
+          });
+          saveDb(db);
+          const matchForA = partnerUser ? calculateMatchPotential(partnerUser, me) : { overall: 86, tier: 'High Chemistry', sharedHobbies: [] };
+          const matchForB = partnerUser ? calculateMatchPotential(me, partnerUser) : { overall: 86, tier: 'High Chemistry', sharedHobbies: [] };
+
+          sendJson(partnerWs, {
+            type: 'partner_found',
+            roomId,
+            initiator: true,
+            isRandom: true,
+            partner: sanitizePublicUser(me),
+            matchPotential: matchForA
+          });
+          sendJson(ws, {
+            type: 'partner_found',
+            roomId,
+            initiator: false,
+            isRandom: true,
+            partner: sanitizePublicUser(partnerUser || me),
+            matchPotential: matchForB
+          });
+          broadcastLobbyCount(RANDOM_VIDEO_EVENT_ID);
+        }
+      }
+      return;
+    }
+
+    if (
+      data.type === 'random_video_next' ||
+      (data.type === 'find_partner' && (data.eventId || ws.currentEventId) === RANDOM_VIDEO_EVENT_ID)
+    ) {
+      if (db.featureFlags?.randomVideoRoulette === false) {
+        sendJson(ws, {
+          type: 'event_closed',
+          eventId: RANDOM_VIDEO_EVENT_ID,
+          reason: 'Random Video is currently paused by Site Admin.'
+        });
+        return;
+      }
+
+      ws.currentEventId = RANDOM_VIDEO_EVENT_ID;
+      if (!eventLobbies.has(RANDOM_VIDEO_EVENT_ID)) eventLobbies.set(RANDOM_VIDEO_EVENT_ID, new Set());
+      eventLobbies.get(RANDOM_VIDEO_EVENT_ID).add(ws);
+      if (data.lookingFor !== undefined) {
+        ws.randomLookingFor = normalizeLookingFor(data.lookingFor);
+      } else if (!ws.randomLookingFor) {
+        ws.randomLookingFor = ['Anyone'];
+      }
+
+      if (ws.currentRoomId) {
+        const oldRoom = activeRooms.get(ws.currentRoomId);
+        if (oldRoom) {
+          for (const p of oldRoom.peers) {
+            if (p !== ws) {
+              p.currentRoomId = null;
+              ws.lastRandomPartnerId = p.userId;
+              ws.lastRandomSkippedAt = Date.now();
+              p.lastRandomPartnerId = ws.userId;
+              p.lastRandomSkippedAt = Date.now();
+              sendJson(p, { type: 'random_partner_skipped', roomId: ws.currentRoomId });
+            }
+          }
+          activeRooms.delete(ws.currentRoomId);
+        }
+        ws.currentRoomId = null;
+      }
+
+      if (!waitingQueue.has(RANDOM_VIDEO_EVENT_ID)) waitingQueue.set(RANDOM_VIDEO_EVENT_ID, []);
+      const queue = waitingQueue.get(RANDOM_VIDEO_EVENT_ID);
+      const selfIdx = queue.indexOf(ws);
+      if (selfIdx !== -1) queue.splice(selfIdx, 1);
+
+      const candidates = queue.filter((candidate) => {
+        if (candidate === ws || candidate.readyState !== 1) return false;
+        const candUser = db.users.find((u) => u.id === candidate.userId);
+        return canPairRandomUsers(me, ws.randomLookingFor, candUser, candidate.randomLookingFor || ['Anyone']);
+      });
+
+      const nonRepeat = candidates.find((c) => c.userId !== ws.lastRandomPartnerId);
+      const allowRepeat =
+        candidates.length > 0 && Date.now() - (ws.lastRandomSkippedAt || 0) > 2500
+          ? candidates[0]
+          : null;
+      const partnerWs = nonRepeat || allowRepeat;
+
+      if (partnerWs) {
+        const pIdx = queue.indexOf(partnerWs);
+        if (pIdx !== -1) queue.splice(pIdx, 1);
+
+        const roomId = `vroom-${uuidv4().slice(0, 8)}`;
+        ws.currentRoomId = roomId;
+        partnerWs.currentRoomId = roomId;
+        activeRooms.set(roomId, {
+          eventId: RANDOM_VIDEO_EVENT_ID,
+          peers: [partnerWs, ws],
+          sparks: new Set(),
+          startedAt: new Date().toISOString()
+        });
+
+        const partnerUser = db.users.find((u) => u.id === partnerWs.userId);
+        db.videoRecordings = db.videoRecordings || [];
+        db.videoRecordings.unshift({
+          id: roomId,
+          eventId: RANDOM_VIDEO_EVENT_ID,
+          eventTitle: 'Random Video Roulette',
+          participantIds: [me.id, partnerUser?.id].filter(Boolean),
+          participants: [`@${me.screenName}`, partnerUser ? `@${partnerUser.screenName}` : 'Member'],
+          startedAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+          chatTranscript: [],
+          snapshots: []
+        });
+        saveDb(db);
+        const matchForA = partnerUser ? calculateMatchPotential(partnerUser, me) : { overall: 86, tier: 'High Chemistry', sharedHobbies: [] };
+        const matchForB = partnerUser ? calculateMatchPotential(me, partnerUser) : { overall: 86, tier: 'High Chemistry', sharedHobbies: [] };
+
+        sendJson(partnerWs, {
+          type: 'partner_found',
+          roomId,
+          initiator: true,
+          isRandom: true,
+          partner: sanitizePublicUser(me),
+          matchPotential: matchForA
+        });
+        sendJson(ws, {
+          type: 'partner_found',
+          roomId,
+          initiator: false,
+          isRandom: true,
+          partner: sanitizePublicUser(partnerUser || me),
+          matchPotential: matchForB
+        });
+        broadcastLobbyCount(RANDOM_VIDEO_EVENT_ID);
+      } else {
+        queue.push(ws);
+        sendJson(ws, {
+          type: 'waiting_for_partner',
+          eventId: RANDOM_VIDEO_EVENT_ID,
+          lookingFor: ws.randomLookingFor,
+          onlineCount: eventLobbies.get(RANDOM_VIDEO_EVENT_ID)?.size || 1
+        });
+        broadcastLobbyCount(RANDOM_VIDEO_EVENT_ID);
+      }
       return;
     }
 
