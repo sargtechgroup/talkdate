@@ -5,7 +5,7 @@ import {
   Sparkles,
   MessageCircle,
   BookOpen,
-  X,
+  ArrowLeft,
   SlidersHorizontal,
   BadgeCheck,
   Zap,
@@ -116,7 +116,11 @@ function ProfileCard({ profile, flags, onLike, onOpenStory, onOpenChat }) {
       <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-            <h3 style={{ fontSize: '1.3rem' }}>
+            <h3
+              style={{ fontSize: '1.3rem', cursor: 'pointer' }}
+              onClick={() => onOpenStory(profile)}
+              title="Open full profile page"
+            >
               @{profile.screenName}, {profile.age}
             </h3>
             <span className="badge badge-purple">{profile.gender}</span>
@@ -239,6 +243,7 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
   const [profiles, setProfiles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedProfile, setSelectedProfile] = useState(null);
+  const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0);
   const [showFilters, setShowFilters] = useState(false);
   const [admirersData, setAdmirersData] = useState({ unlocked: false, admirers: [], unlockCostTokens: 20 });
   const [viewersData, setViewersData] = useState(null);
@@ -288,8 +293,29 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
 
   function openProfileStory(profile) {
     setSelectedProfile(profile);
+    setSelectedPhotoIdx(0);
     if (profile?.id) {
       apiRequest(`/api/profile/${profile.id}/view`, { method: 'POST' }).catch(() => {});
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('profile', profile.id);
+        window.history.replaceState({}, '', url.toString());
+      } catch {
+        // ignore URL update issues
+      }
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function closeProfilePage() {
+    setSelectedProfile(null);
+    setSelectedPhotoIdx(0);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('profile');
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // ignore URL update issues
     }
   }
   const flags = config?.featureFlags || {};
@@ -373,7 +399,17 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
         if (v !== '' && v !== 0 && v !== null) qs.set(k, String(v));
       });
       const data = await apiRequest(`/api/discover?${qs.toString()}`);
-      setProfiles(data.profiles || []);
+      const loaded = data.profiles || [];
+      setProfiles(loaded);
+      try {
+        const urlProfileId = new URL(window.location.href).searchParams.get('profile');
+        if (urlProfileId) {
+          const found = loaded.find((p) => p.id === urlProfileId);
+          if (found) setSelectedProfile(found);
+        }
+      } catch {
+        // ignore URL parsing issues
+      }
     } catch (err) {
       showToast(err.message);
     } finally {
@@ -400,6 +436,13 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
       } else {
         showToast(`Sent a Like to @${profile.screenName}!`);
       }
+      if (selectedProfile && selectedProfile.id === profile.id) {
+        setSelectedProfile({
+          ...selectedProfile,
+          likedByMe: true,
+          isMutualMatch: Boolean(res.mutualMatch)
+        });
+      }
       loadProfiles();
     } catch (err) {
       showToast(err.message);
@@ -412,12 +455,324 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
     }
     try {
       await apiRequest(`/api/users/${profile.id}/block`, { method: 'POST' });
-      setSelectedProfile(null);
+      closeProfilePage();
       showToast(`Blocked @${profile.screenName}.`);
       loadProfiles();
     } catch (err) {
       showToast(err.message);
     }
+  }
+
+  // Full-Page Member Profile View (replaces the old modal)
+  if (selectedProfile) {
+    const sp = selectedProfile;
+    const spPhotos =
+      sp.photos && sp.photos.length > 0
+        ? sp.photos
+        : ['https://images.unsplash.com/photo-1511367461989-f85a21fda167?auto=format&fit=crop&w=1000&q=80'];
+    const spMp = sp.matchPotential || { overall: 0, tier: 'Match', breakdown: {}, highlights: [], sharedHobbies: [] };
+    const spFrameClass = flags?.animatedProfileFrames && sp.equippedFrame ? `frame-${sp.equippedFrame}` : '';
+    const spLife = sp.lifestyle || {};
+    const spValues = sp.valuesCard || {};
+    const hasValues = spValues.spirituality || spValues.relocation || spValues.finances;
+    const heroPhoto = spPhotos[selectedPhotoIdx] || spPhotos[0];
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+        {/* Top Bar */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={closeProfilePage}>
+            <ArrowLeft size={16} /> Back to Discover
+          </button>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span className="badge badge-rose" style={{ fontSize: '0.86rem', padding: '7px 14px' }}>
+              {spMp.overall}% Match • {spMp.tier}
+            </span>
+            {sp.isMutualMatch ? (
+              <button
+                type="button"
+                className="btn btn-gold btn-sm"
+                onClick={() => {
+                  const p = sp;
+                  closeProfilePage();
+                  onOpenChat(p);
+                }}
+              >
+                <MessageCircle size={15} /> Open Chat
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={sp.likedByMe}
+                onClick={() => handleLike(sp)}
+              >
+                <Heart size={15} fill={sp.likedByMe ? '#fff' : 'none'} />
+                {sp.likedByMe ? 'Liked' : `Like @${sp.screenName}`}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Hero Photo Gallery */}
+        <div className={`card ${spFrameClass}`} style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ position: 'relative', borderRadius: 18, overflow: 'hidden', background: '#f8eff2' }}>
+            <img
+              src={heroPhoto}
+              alt={sp.screenName}
+              style={{ width: '100%', height: 440, maxHeight: '62vh', objectFit: 'cover', display: 'block' }}
+            />
+            <div style={{ position: 'absolute', bottom: 14, left: 14, right: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 8 }}>
+              <div style={{ background: 'rgba(255,255,255,0.94)', padding: '10px 16px', borderRadius: 14, boxShadow: '0 8px 24px rgba(0,0,0,0.12)' }}>
+                <h1 style={{ fontSize: '1.75rem', margin: 0, lineHeight: 1.15 }}>
+                  @{sp.screenName}, {sp.age}
+                </h1>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-muted)', fontSize: '0.88rem', marginTop: 4 }}>
+                  <MapPin size={14} color="#e11d48" /> {sp.location} • {sp.gender} • {sp.sex}
+                  {flags.locationRadiusPassport && sp.distanceKm != null ? ` • ~${sp.distanceKm} km away` : ''}
+                </div>
+              </div>
+              <div className="match-pill-overlay" style={{ position: 'static' }}>
+                <div className="match-pct">{spMp.overall}%</div>
+                <div className="match-label">{spMp.tier}</div>
+              </div>
+            </div>
+          </div>
+
+          {spPhotos.length > 1 && (
+            <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
+              {spPhotos.map((url, idx) => (
+                <button
+                  key={url + idx}
+                  type="button"
+                  onClick={() => setSelectedPhotoIdx(idx)}
+                  style={{
+                    padding: 0,
+                    borderRadius: 12,
+                    overflow: 'hidden',
+                    border: idx === selectedPhotoIdx ? '3px solid #e11d48' : '2px solid var(--border)',
+                    width: 84,
+                    height: 84,
+                    flexShrink: 0,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <img src={url} alt={`${sp.screenName} photo ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Identity Badges, Voice/Video Prompts, Wingman & Super-Intro */}
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {sp.isBoosted && (
+              <span className="badge badge-gold">
+                <Zap size={12} /> Boosted
+              </span>
+            )}
+            {sp.goldVerified && flags?.goldIdVerification && (
+              <span className="badge badge-gold">Gold Verified</span>
+            )}
+            {sp.selfieVerified && (
+              <span className="badge badge-emerald">
+                <BadgeCheck size={13} /> Verified Real
+              </span>
+            )}
+            {flags?.activeResponseBadges && (
+              <span className="badge badge-purple">Active</span>
+            )}
+            {flags?.freeTonightToggle && sp.freeTonight && (
+              <span className="badge badge-emerald">Free Tonight</span>
+            )}
+            {flags?.greenFlagTrustScore && (sp.topRatedVideoDater || sp.greenFlagScore >= 85) && (
+              <span className="badge badge-gold">Top-Rated Video Dater</span>
+            )}
+            {(spMp.highlights || []).map((hl) => (
+              <span key={hl} className="badge badge-emerald">{hl}</span>
+            ))}
+          </div>
+
+          {flags.superIntroMessages && sp.superIntro && (
+            <div className="soft-panel" style={{ background: '#fef3c7', borderColor: '#fde68a', fontSize: '0.9rem', color: '#92400e' }}>
+              <strong>Super-Intro Note:</strong> &ldquo;{sp.superIntro.note}&rdquo;
+            </div>
+          )}
+
+          {flags.wingmanEndorsements && sp.wingmanEndorsement?.quote && (
+            <div className="soft-panel" style={{ background: '#fff1f2', borderColor: '#fecdd3', fontSize: '0.9rem', fontStyle: 'italic' }}>
+              &ldquo;{sp.wingmanEndorsement.quote}&rdquo;{' '}
+              <strong style={{ fontStyle: 'normal', color: '#be123c' }}>
+                — Vouched by {sp.wingmanEndorsement.friendName || 'Best Friend'}
+              </strong>
+            </div>
+          )}
+
+          {(sp.voiceIntroUrl || (flags.videoProfilePrompts && sp.videoIntroUrl)) && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}>
+              {sp.voiceIntroUrl && (
+                <div className="soft-panel" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <strong style={{ fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Volume2 size={15} color="#e11d48" /> 15-Second Voice Intro
+                  </strong>
+                  <audio controls src={sp.voiceIntroUrl} style={{ width: '100%', height: 36 }} />
+                </div>
+              )}
+              {flags.videoProfilePrompts && sp.videoIntroUrl && (
+                <div className="soft-panel" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <strong style={{ fontSize: '0.84rem' }}>30-Second Video Profile Prompt</strong>
+                  <video controls playsInline src={sp.videoIntroUrl} style={{ width: '100%', maxHeight: 240, borderRadius: 12, background: '#111' }} />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Two-Column Full Story & Compatibility Matrix */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 20, alignItems: 'start' }}>
+          {/* Full 500+ Word Story */}
+          <div className="card">
+            <h2 style={{ fontSize: '1.35rem', color: '#be123c', marginBottom: 12 }}>
+              @{sp.screenName}&apos;s Full Story
+            </h2>
+            <div style={{ whiteSpace: 'pre-line', color: 'var(--text)', fontSize: '0.98rem', lineHeight: 1.8 }}>
+              {sp.bio || 'This member is completing their 500-word story.'}
+            </div>
+          </div>
+
+          {/* Compatibility Matrix, Hobbies & Lifestyle */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <h3 style={{ fontSize: '1.2rem', color: '#be123c' }}>Compatibility Matrix Breakdown</h3>
+              {flags.aiWhyYouClick && spMp.aiSummary && (
+                <div className="soft-panel" style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
+                  <strong style={{ color: '#be123c' }}>Why You&apos;d Click:</strong> {spMp.aiSummary}
+                </div>
+              )}
+              {[
+                { label: 'Hobbies', val: spMp.breakdown?.hobbies ?? 0 },
+                { label: 'Personality Matrix', val: spMp.breakdown?.matrix ?? 0 },
+                { label: 'Lifestyle & Values', val: spMp.breakdown?.lifestyle ?? 0 },
+                { label: 'Age / Loc / Prefs', val: spMp.breakdown?.demographics ?? 0 }
+              ].map((row) => (
+                <div className="meter-row" key={row.label}>
+                  <span style={{ width: 124 }}>{row.label}</span>
+                  <div className="meter-bar">
+                    <div style={{ width: `${row.val}%` }} />
+                  </div>
+                  <strong style={{ width: 38, textAlign: 'right', color: 'var(--text)' }}>{row.val}%</strong>
+                </div>
+              ))}
+            </div>
+
+            {(sp.hobbies || []).length > 0 && (
+              <div className="card">
+                <h3 style={{ fontSize: '1.15rem', marginBottom: 10 }}>Hobbies &amp; Interests</h3>
+                <div className="chip-grid">
+                  {sp.hobbies.map((h) => {
+                    const isShared = (spMp.sharedHobbies || []).includes(h);
+                    return (
+                      <span key={h} className={`chip ${isShared ? 'selected' : ''}`}>
+                        {h}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="card">
+              <h3 style={{ fontSize: '1.15rem', marginBottom: 10 }}>Lifestyle &amp; Values</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, fontSize: '0.86rem' }}>
+                {spLife.relationshipGoal && (
+                  <div className="soft-panel"><strong>Goal:</strong><br />{spLife.relationshipGoal}</div>
+                )}
+                {spLife.communicationStyle && (
+                  <div className="soft-panel"><strong>Communication:</strong><br />{spLife.communicationStyle}</div>
+                )}
+                {spLife.loveLanguage && (
+                  <div className="soft-panel"><strong>Love Language:</strong><br />{spLife.loveLanguage}</div>
+                )}
+                {spLife.pets && (
+                  <div className="soft-panel"><strong>Pets:</strong><br />{spLife.pets}</div>
+                )}
+                {spLife.kids && (
+                  <div className="soft-panel"><strong>Kids:</strong><br />{spLife.kids}</div>
+                )}
+                {spLife.smoking && (
+                  <div className="soft-panel"><strong>Smoking:</strong><br />{spLife.smoking}</div>
+                )}
+                {spLife.drinking && (
+                  <div className="soft-panel"><strong>Drinking:</strong><br />{spLife.drinking}</div>
+                )}
+                {spLife.activityLevel && (
+                  <div className="soft-panel"><strong>Activity:</strong><br />{spLife.activityLevel}</div>
+                )}
+                {hasValues && spValues.spirituality && (
+                  <div className="soft-panel"><strong>Spirituality:</strong><br />{spValues.spirituality}</div>
+                )}
+                {hasValues && spValues.relocation && (
+                  <div className="soft-panel"><strong>Relocation:</strong><br />{spValues.relocation}</div>
+                )}
+                {hasValues && spValues.finances && (
+                  <div className="soft-panel"><strong>Finances:</strong><br />{spValues.finances}</div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Action Bar */}
+        <div className="card" style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button type="button" className="btn btn-secondary" onClick={closeProfilePage}>
+            <ArrowLeft size={16} /> Back to Discover
+          </button>
+          {sp.isMutualMatch ? (
+            <button
+              type="button"
+              className="btn btn-gold"
+              style={{ flex: 1, minWidth: 180 }}
+              onClick={() => {
+                const p = sp;
+                closeProfilePage();
+                onOpenChat(p);
+              }}
+            >
+              <MessageCircle size={16} /> Open Chat with @{sp.screenName}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ flex: 1, minWidth: 180 }}
+              disabled={sp.likedByMe}
+              onClick={() => handleLike(sp)}
+            >
+              <Heart size={16} fill={sp.likedByMe ? '#fff' : 'none'} />
+              {sp.likedByMe ? `Liked @${sp.screenName}` : `Like @${sp.screenName}`}
+            </button>
+          )}
+          {flags.superIntroMessages && !sp.likedByMe && (
+            <button
+              type="button"
+              className="btn btn-gold"
+              onClick={() => handleSuperIntro(sp)}
+            >
+              Super-Intro (20 Tokens)
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ color: '#be123c', borderColor: '#fecdd3' }}
+            onClick={() => handleBlockUser(sp)}
+          >
+            <Ban size={15} /> Block User
+          </button>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -495,7 +850,7 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
               <button
                 key={p.id}
                 type="button"
-                onClick={() => setSelectedProfile(p)}
+                onClick={() => openProfileStory(p)}
                 className="soft-panel"
                 style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 210, textAlign: 'left', padding: 10 }}
               >
@@ -508,33 +863,6 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
                 </div>
               </button>
             ))}
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
-              {flags.locationRadiusPassport && (
-                <>
-                  <select
-                    style={{ width: 'auto' }}
-                    value={filters.maxDistanceKm}
-                    onChange={(e) => setFilters({ ...filters, maxDistanceKm: e.target.value })}
-                  >
-                    <option value="">Distance: All Canada</option>
-                    <option value="25">Within 25 km</option>
-                    <option value="50">Within 50 km</option>
-                    <option value="100">Within 100 km</option>
-                    <option value="500">Within 500 km</option>
-                  </select>
-                  <select
-                    style={{ width: 'auto' }}
-                    value={filters.travelCity}
-                    onChange={(e) => setFilters({ ...filters, travelCity: e.target.value })}
-                  >
-                    <option value="">✈️ Travel Passport: My City</option>
-                    {(config?.canadianCities || []).map((c) => (
-                      <option key={c} value={c}>✈️ Passport: {c}</option>
-                    ))}
-                  </select>
-                </>
-              )}
-            </div>
           </div>
         </div>
       )}
@@ -736,6 +1064,34 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
             ))}
           </div>
         </div>
+        {flags.locationRadiusPassport && (
+          <div className="field" style={{ gridColumn: '1 / -1' }}>
+            <label>Distance Radius &amp; Travel Passport</label>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <select
+                style={{ width: 'auto' }}
+                value={filters.maxDistanceKm}
+                onChange={(e) => setFilters({ ...filters, maxDistanceKm: e.target.value })}
+              >
+                <option value="">Distance: All Canada</option>
+                <option value="25">Within 25 km</option>
+                <option value="50">Within 50 km</option>
+                <option value="100">Within 100 km</option>
+                <option value="500">Within 500 km</option>
+              </select>
+              <select
+                style={{ width: 'auto' }}
+                value={filters.travelCity}
+                onChange={(e) => setFilters({ ...filters, travelCity: e.target.value })}
+              >
+                <option value="">Travel Passport: My City</option>
+                {(config?.cities || config?.canadianCities || []).map((c) => (
+                  <option key={c} value={c}>Passport: {c}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
         <div className="field" style={{ justifyContent: 'flex-end' }}>
           <button
             className="btn btn-primary"
@@ -836,154 +1192,6 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
                 <p style={{ marginTop: 6, color: 'var(--text-muted)' }}>&ldquo;{st.quote}&rdquo;</p>
               </div>
             ))}
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
-              {flags.locationRadiusPassport && (
-                <>
-                  <select
-                    style={{ width: 'auto' }}
-                    value={filters.maxDistanceKm}
-                    onChange={(e) => setFilters({ ...filters, maxDistanceKm: e.target.value })}
-                  >
-                    <option value="">Distance: All Canada</option>
-                    <option value="25">Within 25 km</option>
-                    <option value="50">Within 50 km</option>
-                    <option value="100">Within 100 km</option>
-                    <option value="500">Within 500 km</option>
-                  </select>
-                  <select
-                    style={{ width: 'auto' }}
-                    value={filters.travelCity}
-                    onChange={(e) => setFilters({ ...filters, travelCity: e.target.value })}
-                  >
-                    <option value="">✈️ Travel Passport: My City</option>
-                    {(config?.canadianCities || []).map((c) => (
-                      <option key={c} value={c}>✈️ Passport: {c}</option>
-                    ))}
-                  </select>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Full 500+ Word Story Modal */}
-      {selectedProfile && (
-        <div className="modal-backdrop" onClick={() => setSelectedProfile(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <div>
-                <h2 style={{ fontSize: '1.6rem' }}>
-                  @{selectedProfile.screenName}, {selectedProfile.age}
-                </h2>
-                <div style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-                  {selectedProfile.location} • {selectedProfile.gender} • {selectedProfile.sex}
-                </div>
-              </div>
-              <button className="btn btn-secondary btn-sm" onClick={() => setSelectedProfile(null)}>
-                <X size={16} />
-              </button>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 18 }}>
-              {(selectedProfile.photos || []).map((url, idx) => (
-                <img
-                  key={idx}
-                  src={url}
-                  alt={selectedProfile.screenName}
-                  style={{ width: '100%', height: 180, objectFit: 'cover', borderRadius: 14 }}
-                />
-              ))}
-            </div>
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
-              <span className="badge badge-rose">
-                {selectedProfile.matchPotential.overall}% Match Potential ({selectedProfile.matchPotential.tier})
-              </span>
-              {(selectedProfile.matchPotential.highlights || []).map((hl) => (
-                <span key={hl} className="badge badge-emerald">
-                  {hl}
-                </span>
-              ))}
-            </div>
-
-            <h4 style={{ marginBottom: 8, color: '#be123c' }}>Full Story (500+ Words)</h4>
-            <div style={{ whiteSpace: 'pre-line', color: 'var(--text)', fontSize: '0.93rem', lineHeight: 1.7, marginBottom: 20 }}>
-              {selectedProfile.bio}
-            </div>
-
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              {selectedProfile.isMutualMatch ? (
-                <button
-                  className="btn btn-gold"
-                  style={{ flex: 1 }}
-                  onClick={() => {
-                    const p = selectedProfile;
-                    setSelectedProfile(null);
-                    onOpenChat(p);
-                  }}
-                >
-                  <MessageCircle size={16} /> Open Chat
-                </button>
-              ) : (
-                <button
-                  className="btn btn-primary"
-                  style={{ flex: 1 }}
-                  onClick={() => {
-                    handleLike(selectedProfile);
-                    setSelectedProfile(null);
-                  }}
-                >
-                  <Heart size={16} /> Like @{selectedProfile.screenName}
-                </button>
-              )}
-              {flags.superIntroMessages && !selectedProfile.likedByMe && (
-                <button
-                  type="button"
-                  className="btn btn-gold"
-                  onClick={() => {
-                    handleSuperIntro(selectedProfile);
-                    setSelectedProfile(null);
-                  }}
-                >
-                  ⚡ Super-Intro (20 🪙)
-                </button>
-              )}
-              <button
-                className="btn btn-secondary"
-                style={{ color: '#be123c', borderColor: '#fecdd3' }}
-                onClick={() => handleBlockUser(selectedProfile)}
-              >
-                <Ban size={15} /> Block User
-              </button>
-            </div>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
-              {flags.locationRadiusPassport && (
-                <>
-                  <select
-                    style={{ width: 'auto' }}
-                    value={filters.maxDistanceKm}
-                    onChange={(e) => setFilters({ ...filters, maxDistanceKm: e.target.value })}
-                  >
-                    <option value="">Distance: All Canada</option>
-                    <option value="25">Within 25 km</option>
-                    <option value="50">Within 50 km</option>
-                    <option value="100">Within 100 km</option>
-                    <option value="500">Within 500 km</option>
-                  </select>
-                  <select
-                    style={{ width: 'auto' }}
-                    value={filters.travelCity}
-                    onChange={(e) => setFilters({ ...filters, travelCity: e.target.value })}
-                  >
-                    <option value="">✈️ Travel Passport: My City</option>
-                    {(config?.canadianCities || []).map((c) => (
-                      <option key={c} value={c}>✈️ Passport: {c}</option>
-                    ))}
-                  </select>
-                </>
-              )}
-            </div>
           </div>
         </div>
       )}
