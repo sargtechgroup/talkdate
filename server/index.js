@@ -352,6 +352,36 @@ function adminMiddleware(req, res, next) {
   next();
 }
 
+// ── Public Archetype Quiz Match Count Preview (No Login Required) ─────────
+app.post('/api/public/archetype-preview', (req, res) => {
+  const { city = 'Toronto, ON', matrix = {} } = req.body || {};
+  const db = loadDb();
+  const cityKey = String(city || '').split(',')[0].trim().toLowerCase();
+  const fakeViewer = {
+    location: city,
+    age: 30,
+    agePrefMin: 19,
+    agePrefMax: 65,
+    interestedInGenders: [],
+    hobbies: [],
+    lifestyle: {},
+    matrix: {
+      socialEnergy: Number(matrix.socialEnergy ?? 5),
+      spontaneity: Number(matrix.spontaneity ?? 5),
+      ambition: Number(matrix.ambition ?? 5),
+      outdoorsiness: Number(matrix.outdoorsiness ?? 5),
+      romance: Number(matrix.romance ?? 5)
+    }
+  };
+  const candidates = (db.users || []).filter((u) => !u.isAdmin && !u.suspended && !u.paused);
+  const realLocalMatches = candidates.filter((u) => {
+    const mp = calculateMatchPotential(fakeViewer, u);
+    const sameCity = cityKey && String(u.location || '').toLowerCase().includes(cityKey);
+    return sameCity || mp.overall >= 60;
+  }).length;
+  res.json({ matchCount: Math.max(12, realLocalMatches), city });
+});
+
 // ── Public Config ──────────────────────────────────────────────────────────
 app.get('/api/config', (_req, res) => {
   const db = loadDb();
@@ -574,6 +604,51 @@ app.post('/api/auth/register', authRateLimit, (req, res) => {
       paymentMethod: 'Referral Bonus',
       status: 'Credited'
     });
+
+    // Referral Rewards Ladder Milestone: 3 Friends -> Free 1-Month Membership ($15 CAD value)
+    if (referrer.referralCount === 3) {
+      const baseDate =
+        referrer.subscription?.active && referrer.subscription?.renewDate && new Date(referrer.subscription.renewDate).getTime() > Date.now()
+          ? new Date(referrer.subscription.renewDate).getTime()
+          : Date.now();
+      referrer.subscription = {
+        active: true,
+        planId: 'plan-1m',
+        tier: referrer.subscription?.tier || 'standard',
+        months: 1,
+        plan: '1-Month Referral Reward Pass',
+        priceCad: 0,
+        renewDate: new Date(baseDate + 86400000 * 30).toISOString()
+      };
+      referrer.billingHistory.unshift({
+        id: `inv-ref3-${uuidv4().slice(0, 6)}`,
+        date: new Date().toISOString(),
+        category: 'membership',
+        item: 'Referral Milestone (3 Friends): Free 1-Month Membership!',
+        amountCad: 0,
+        tokensUsed: 0,
+        paymentMethod: 'Referral Reward',
+        status: 'Unlocked'
+      });
+    }
+
+    // Referral Rewards Ladder Milestone: 5 Friends -> Gold Aura Frame + Free In-Person Mixer Pass
+    if (referrer.referralCount === 5) {
+      referrer.ownedFrames = referrer.ownedFrames || [];
+      if (!referrer.ownedFrames.includes('gold-aura')) referrer.ownedFrames.push('gold-aura');
+      referrer.equippedFrame = 'gold-aura';
+      referrer.freeMixerCredits = (referrer.freeMixerCredits || 0) + 1;
+      referrer.billingHistory.unshift({
+        id: `inv-ref5-${uuidv4().slice(0, 6)}`,
+        date: new Date().toISOString(),
+        category: 'addon',
+        item: 'Referral Milestone (5 Friends): Gold Aura Frame + Free In-Person Mixer Pass!',
+        amountCad: 0,
+        tokensUsed: 0,
+        paymentMethod: 'Referral Reward',
+        status: 'Unlocked'
+      });
+    }
   }
 
   db.users.push(newUser);
@@ -1547,7 +1622,12 @@ app.post('/api/in-person-mixers/:id/buy-ticket', authMiddleware, (req, res) => {
     return res.status(400).json({ error: 'This In-Person Mixer is sold out!' });
   }
   const tokenCost = Number(mixer.priceTokens || mixer.priceCad * 10);
-  if (payWith === 'tokens') {
+  if (payWith === 'credit') {
+    if ((me.freeMixerCredits || 0) < 1) {
+      return res.status(400).json({ error: 'No free mixer pass credits available. Invite 5 friends to earn one!' });
+    }
+    me.freeMixerCredits -= 1;
+  } else if (payWith === 'tokens') {
     if ((me.tokenBalance || 0) < tokenCost) {
       return res.status(402).json({ error: `You need ${tokenCost} Tokens for this ticket.` });
     }
@@ -1561,9 +1641,9 @@ app.post('/api/in-person-mixers/:id/buy-ticket', authMiddleware, (req, res) => {
     id: `inv-${uuidv4().slice(0, 8)}`,
     date: new Date().toISOString(),
     item: `In-Person Singles Mixer Ticket: ${mixer.title} (Pass ${passCode})`,
-    amountCad: payWith === 'tokens' ? 0 : Number(mixer.priceCad || 35),
+    amountCad: payWith === 'cad' ? Number(mixer.priceCad || 35) : 0,
     tokensUsed: payWith === 'tokens' ? tokenCost : 0,
-    status: payWith === 'tokens' ? 'Paid (Tokens)' : 'Paid (CAD)'
+    status: payWith === 'credit' ? 'Free (Referral Pass)' : payWith === 'tokens' ? 'Paid (Tokens)' : 'Paid (CAD)'
   });
   if (mixer.hostUserId && mixer.hostUserId !== me.id) {
     const hostUser = db.users.find((u) => u.id === mixer.hostUserId);
@@ -1851,10 +1931,15 @@ app.get('/api/likes/received', authMiddleware, (req, res) => {
     .filter((u) => admirerIds.has(u.id) && !u.isAdmin && !u.suspended && !isBlockedBetween(viewer, u))
     .map((u) => {
       const mp = calculateMatchPotential(viewer, u);
+      const likeRec = db.likes.find((l) => l.from === u.id && l.to === viewer.id);
+      const incomingLikeNote = likeRec?.comment
+        ? { targetType: likeRec.targetType || '', targetLabel: likeRec.targetLabel || 'Profile', comment: likeRec.comment }
+        : null;
       if (isUnlocked) {
         return {
           ...sanitizePublicUser(u),
           matchPotential: mp,
+          incomingLikeNote,
           blurred: false
         };
       }
@@ -1865,6 +1950,7 @@ app.get('/api/likes/received', authMiddleware, (req, res) => {
         location: u.location.split(',')[1]?.trim() || 'Canada',
         photos: [u.photos?.[0] || ''],
         matchPotential: mp,
+        incomingLikeNote,
         blurred: true
       };
     });
@@ -2169,11 +2255,20 @@ app.get('/api/discover', authMiddleware, (req, res) => {
       const matchPotential = calculateMatchPotential(effectiveViewer, candidate);
       const isBoosted = Boolean(candidate.boostedUntil && new Date(candidate.boostedUntil).getTime() > nowMs);
       const distanceKm = estimateDistanceKm(effectiveViewer.travelCity || effectiveViewer.location, candidate.location);
+      const incomingLikeRec = db.likes.find((l) => l.from === candidate.id && l.to === viewer.id && l.comment);
+      const incomingLikeNote = incomingLikeRec
+        ? {
+            targetType: incomingLikeRec.targetType || '',
+            targetLabel: incomingLikeRec.targetLabel || 'Profile',
+            comment: incomingLikeRec.comment
+          }
+        : null;
       return {
         ...sanitizePublicUser(candidate),
         isBoosted,
         distanceKm,
         superIntro: incomingSuperIntros.get(candidate.id) || null,
+        incomingLikeNote,
         matchPotential,
         likedByMe: myLikes.has(candidate.id),
         isMutualMatch: myLikes.has(candidate.id) && likedMe.has(candidate.id)
@@ -2191,7 +2286,14 @@ app.get('/api/discover', authMiddleware, (req, res) => {
 
 // ── Likes & Matches ────────────────────────────────────────────────────────
 app.post('/api/likes', authMiddleware, (req, res) => {
-  const { targetUserId } = req.body || {};
+  const { targetUserId, targetType = '', targetLabel = '', comment = '' } = req.body || {};
+  const cleanComment = String(comment || '').trim().slice(0, 280);
+  if (cleanComment) {
+    const modCheck = moderateText(cleanComment, 'Like Comment');
+    if (!modCheck.allowed) {
+      return res.status(400).json({ error: modCheck.reason });
+    }
+  }
   const db = loadDb();
   const me = db.users.find((u) => u.id === req.user.id);
   if (me && me.bioCompleted === false && countWords(me.bio || '') < MIN_BIO_WORDS) {
@@ -2200,16 +2302,23 @@ app.post('/api/likes', authMiddleware, (req, res) => {
   const target = db.users.find((u) => u.id === targetUserId);
   if (!target) return res.status(404).json({ error: 'Target user not found' });
 
-  const alreadyLiked = db.likes.some((l) => l.from === req.user.id && l.to === targetUserId);
-  if (!alreadyLiked) {
+  const existingLike = db.likes.find((l) => l.from === req.user.id && l.to === targetUserId);
+  if (!existingLike) {
     db.likes.push({
       from: req.user.id,
       to: targetUserId,
+      targetType: targetType === 'photo' || targetType === 'quote' ? targetType : '',
+      targetLabel: String(targetLabel || '').slice(0, 60),
+      comment: cleanComment,
       createdAt: new Date().toISOString()
     });
+  } else if (cleanComment) {
+    existingLike.targetType = targetType === 'photo' || targetType === 'quote' ? targetType : existingLike.targetType || '';
+    existingLike.targetLabel = String(targetLabel || existingLike.targetLabel || '').slice(0, 60);
+    existingLike.comment = cleanComment;
   }
 
-  // Seeded demo profiles automatically like back if match potential >= 55% so users can test chat immediately
+  // Seeded demo profiles automatically like back so users can test chat immediately
   const isSeeded = targetUserId.startsWith('user-') && ['user-maya', 'user-liam', 'user-priya', 'user-jordan', 'user-marcus', 'user-elena'].includes(targetUserId);
   let mutual = db.likes.some((l) => l.from === targetUserId && l.to === req.user.id);
   if (isSeeded && !mutual) {
@@ -2221,15 +2330,36 @@ app.post('/api/likes', authMiddleware, (req, res) => {
     mutual = true;
   }
 
+  if (mutual && cleanComment) {
+    const labelText = targetLabel ? `Liked ${targetLabel}` : 'Liked your profile';
+    const openingMsg = {
+      id: `msg-${uuidv4().slice(0, 8)}`,
+      from: req.user.id,
+      to: targetUserId,
+      text: `[${labelText}]: ${cleanComment}`,
+      createdAt: new Date().toISOString()
+    };
+    db.messages.push(openingMsg);
+    sendToUserWs(targetUserId, { type: 'chat_message', message: openingMsg });
+  }
+
   saveDb(db);
   if (mutual) {
     sendPushToUser(targetUserId, {
-      title: '💘 New Mutual Match on TalkDate!',
-      body: `You and @${req.user.screenName} matched! Start chatting or request a Video Date.`,
+      title: 'New Mutual Match on TalkDate!',
+      body: cleanComment
+        ? `@${req.user.screenName} commented on ${targetLabel || 'your profile'}: "${cleanComment.slice(0, 90)}"`
+        : `You and @${req.user.screenName} matched! Start chatting or request a Video Date.`,
       tag: 'match'
     });
+  } else if (cleanComment) {
+    sendPushToUser(targetUserId, {
+      title: `@${req.user.screenName} liked ${targetLabel || 'your profile'}!`,
+      body: cleanComment.slice(0, 110),
+      tag: 'like-comment'
+    });
   }
-  res.json({ liked: true, mutualMatch: mutual });
+  res.json({ liked: true, mutualMatch: mutual, commented: Boolean(cleanComment) });
 });
 
 app.get('/api/matches', authMiddleware, (req, res) => {

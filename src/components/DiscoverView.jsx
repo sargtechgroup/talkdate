@@ -130,41 +130,34 @@ function ProfileCard({ profile, flags, onLike, onOpenStory, onOpenChat }) {
           </div>
         </div>
 
-        {/* Match Potential Breakdown */}
+        {/* Clean Romantic Chemistry Highlight (Full 4-bar Matrix moved to Full Profile Page) */}
         <div
           style={{
-            background: 'var(--bg-subtle)',
-            border: '1px solid var(--border)',
+            background: 'linear-gradient(135deg, #fff1f2, #fdf8f6)',
+            border: '1px solid #fecdd3',
             borderRadius: 12,
-            padding: 12,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6
+            padding: '9px 12px',
+            fontSize: '0.82rem',
+            fontWeight: 700,
+            color: '#be123c'
           }}
         >
-          <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#be123c', display: 'flex', alignItems: 'center', gap: 5 }}>
-            MATRIX MATCH POTENTIAL BREAKDOWN
-          </div>
-          {[
-            { label: 'Hobbies', val: mp.breakdown.hobbies },
-            { label: 'Personality Matrix', val: mp.breakdown.matrix },
-            { label: 'Lifestyle & Values', val: mp.breakdown.lifestyle },
-            { label: 'Age / Loc / Prefs', val: mp.breakdown.demographics }
-          ].map((row) => (
-            <div className="meter-row" key={row.label}>
-              <span style={{ width: 112 }}>{row.label}</span>
-              <div className="meter-bar">
-                <div style={{ width: `${row.val}%` }} />
-              </div>
-              <strong style={{ width: 34, textAlign: 'right', color: 'var(--text)' }}>{row.val}%</strong>
-            </div>
-          ))}
+          {mp.overall}% Chemistry •{' '}
+          {mp.sharedHobbies.length > 0
+            ? `Both love ${mp.sharedHobbies.slice(0, 2).join(' & ')}`
+            : mp.tier}
         </div>
 
-        {/* Shared Hobbies / Highlights */}
+        {profile.incomingLikeNote && (
+          <div className="soft-panel" style={{ fontSize: '0.78rem', padding: '8px 10px', background: '#fff1f2', borderColor: '#fda4af', color: '#9f1239' }}>
+            <strong>Liked your {profile.incomingLikeNote.targetLabel}:</strong> &ldquo;{profile.incomingLikeNote.comment}&rdquo;
+          </div>
+        )}
+
+        {/* Up to 3 clean hobby chips */}
         <div className="chip-grid">
           {(mp.sharedHobbies.length > 0 ? mp.sharedHobbies : profile.hobbies || [])
-            .slice(0, 5)
+            .slice(0, 3)
             .map((h) => (
               <span
                 key={h}
@@ -202,15 +195,16 @@ function ProfileCard({ profile, flags, onLike, onOpenStory, onOpenChat }) {
 
         <p
           style={{
-            fontSize: '0.85rem',
+            fontSize: '0.86rem',
             color: 'var(--text-muted)',
             display: '-webkit-box',
-            WebkitLineClamp: 3,
+            WebkitLineClamp: 2,
             WebkitBoxOrient: 'vertical',
-            overflow: 'hidden'
+            overflow: 'hidden',
+            lineHeight: 1.5
           }}
         >
-          {profile.bio}
+          {(profile.bio || '').slice(0, 140)}
         </p>
 
         <div style={{ display: 'flex', gap: 8, marginTop: 'auto', paddingTop: 6 }}>
@@ -449,6 +443,39 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
     }
   }
 
+  async function handleLikeWithComment(profile, targetType, targetLabel) {
+    const comment = window.prompt(
+      `Reply to @${profile.screenName}'s ${targetLabel} with a quick icebreaker:`
+    );
+    if (comment === null || !comment.trim()) return;
+    try {
+      const res = await apiRequest('/api/likes', {
+        method: 'POST',
+        body: JSON.stringify({
+          targetUserId: profile.id,
+          targetType,
+          targetLabel,
+          comment: comment.trim()
+        })
+      });
+      if (res.mutualMatch) {
+        showToast(`It's a Match! Your note on ${targetLabel} was sent to Chat.`);
+      } else {
+        showToast(`Sent your Like + comment on ${targetLabel} to @${profile.screenName}!`);
+      }
+      if (selectedProfile && selectedProfile.id === profile.id) {
+        setSelectedProfile({
+          ...selectedProfile,
+          likedByMe: true,
+          isMutualMatch: Boolean(res.mutualMatch)
+        });
+      }
+      loadProfiles();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
   async function handleBlockUser(profile) {
     if (!window.confirm(`Block @${profile.screenName}? They will be immediately hidden from Discover, Chat, and Video Events.`)) {
       return;
@@ -522,6 +549,14 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
               alt={sp.screenName}
               style={{ width: '100%', height: 440, maxHeight: '62vh', objectFit: 'cover', display: 'block' }}
             />
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => handleLikeWithComment(sp, 'photo', `Photo #${selectedPhotoIdx + 1}`)}
+              style={{ position: 'absolute', top: 14, right: 14, boxShadow: '0 8px 20px rgba(0,0,0,0.2)' }}
+            >
+              <Heart size={14} fill="#fff" /> Heart Photo #{selectedPhotoIdx + 1} + Comment
+            </button>
             <div style={{ position: 'absolute', bottom: 14, left: 14, right: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 8 }}>
               <div style={{ background: 'rgba(255,255,255,0.94)', padding: '10px 16px', borderRadius: 14, boxShadow: '0 8px 24px rgba(0,0,0,0.12)' }}>
                 <h1 style={{ fontSize: '1.75rem', margin: 0, lineHeight: 1.15 }}>
@@ -631,13 +666,40 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
 
         {/* Two-Column Full Story & Compatibility Matrix */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 20, alignItems: 'start' }}>
-          {/* Full 500+ Word Story */}
+          {/* Full 500+ Word Story with Hinge-style paragraph reactions */}
           <div className="card">
             <h2 style={{ fontSize: '1.35rem', color: '#be123c', marginBottom: 12 }}>
               @{sp.screenName}&apos;s Full Story
             </h2>
-            <div style={{ whiteSpace: 'pre-line', color: 'var(--text)', fontSize: '0.98rem', lineHeight: 1.8 }}>
-              {sp.bio || 'This member is completing their 500-word story.'}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {(sp.bio || 'This member is completing their 500-word story.')
+                .split(/\n\s*\n/)
+                .filter(Boolean)
+                .map((para, pIdx) => (
+                  <div
+                    key={pIdx}
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 14,
+                      background: 'var(--bg-subtle)',
+                      border: '1px solid var(--border)'
+                    }}
+                  >
+                    <p style={{ color: 'var(--text)', fontSize: '0.96rem', lineHeight: 1.75, margin: 0 }}>
+                      {para}
+                    </p>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ fontSize: '0.74rem', padding: '4px 10px' }}
+                        onClick={() => handleLikeWithComment(sp, 'quote', `Story Paragraph #${pIdx + 1}`)}
+                      >
+                        <Heart size={12} color="#e11d48" /> Like Quote + Comment
+                      </button>
+                    </div>
+                  </div>
+                ))}
             </div>
           </div>
 

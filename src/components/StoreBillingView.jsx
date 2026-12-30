@@ -39,8 +39,13 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
   }
 
   function copyReferralLink() {
-    navigator.clipboard?.writeText(referralUrl).catch(() => {});
-    showToast(`Copied invite link! Share code ${user.referralCode} for +50 Free Tokens each.`);
+    const shareText = `Join me on TalkDate (19+ Canadian video-first dating with 500-word stories)! Use code ${user.referralCode} for +50 Free Tokens: ${referralUrl}`;
+    if (navigator.share) {
+      navigator.share({ title: 'Join TalkDate (+50 Free Tokens)', text: shareText, url: referralUrl }).catch(() => {});
+    } else {
+      navigator.clipboard?.writeText(referralUrl).catch(() => {});
+      showToast(`Copied invite link! Share code ${user.referralCode} for +50 Free Tokens each.`);
+    }
   }
 
   async function handleRedeemPromo(e) {
@@ -359,14 +364,37 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
           </div>
           <h4 style={{ fontSize: '1.15rem' }}>Share Code: {user.referralCode}</h4>
           <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-            Invite single 19+ friends! When they sign up with your code, you BOTH get <strong>+50 Free Tokens</strong> ({user.referralCount || 0} invited so far).
+            Invite single 19+ friends! Earn escalating rewards ({user.referralCount || 0} / 5 friends joined):
           </p>
+          <div className="word-meter" style={{ height: 8 }}>
+            <div
+              className="word-meter-fill"
+              style={{
+                width: `${Math.min(100, ((user.referralCount || 0) / 5) * 100)}%`,
+                background: 'linear-gradient(90deg, #f59e0b, #e11d48)'
+              }}
+            />
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.8rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: (user.referralCount || 0) >= 1 ? 700 : 500, color: (user.referralCount || 0) >= 1 ? '#059669' : 'var(--text-muted)' }}>
+              <span>1 Friend → +50 Free Tokens</span>
+              <span>{(user.referralCount || 0) >= 1 ? '✓ Unlocked' : 'Locked'}</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: (user.referralCount || 0) >= 3 ? 700 : 500, color: (user.referralCount || 0) >= 3 ? '#059669' : 'var(--text-muted)' }}>
+              <span>3 Friends → 1 Free Month ($15 CAD)</span>
+              <span>{(user.referralCount || 0) >= 3 ? '✓ Unlocked' : `${user.referralCount || 0}/3`}</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: (user.referralCount || 0) >= 5 ? 700 : 500, color: (user.referralCount || 0) >= 5 ? '#059669' : 'var(--text-muted)' }}>
+              <span>5 Friends → Gold Aura Frame + Free Mixer Ticket</span>
+              <span>{(user.referralCount || 0) >= 5 ? '✓ Unlocked' : `${user.referralCount || 0}/5`}</span>
+            </div>
+          </div>
           <button
             className="btn btn-gold btn-sm"
             style={{ marginTop: 'auto', width: 'fit-content' }}
             onClick={copyReferralLink}
           >
-            <Copy size={14} /> Copy Invite Link
+            <Copy size={14} /> Share / Copy Invite Link
           </button>
         </div>
       </div>

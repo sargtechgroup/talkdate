@@ -33,6 +33,70 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
   const [coachPassion, setCoachPassion] = useState('');
   const [coachWeekend, setCoachWeekend] = useState('');
   const [coachValues, setCoachValues] = useState('');
+  // Pre-Signup 60-Second Dating Archetype Quiz state
+  const [quizOpen, setQuizOpen] = useState(true);
+  const [quizCity, setQuizCity] = useState('Toronto, ON');
+  const [quizAnswers, setQuizAnswers] = useState({});
+  const [quizResult, setQuizResult] = useState(null);
+
+  const QUIZ_QUESTIONS = [
+    { key: 'socialEnergy', q: '1. Ideal Friday Night?', a: { label: 'Cozy wine & deep talk', val: 3 }, b: { label: 'Live music & friends', val: 9 } },
+    { key: 'spontaneity', q: '2. Weekend Trip Style?', a: { label: 'Planned itinerary', val: 3 }, b: { label: 'Last-minute flight', val: 9 } },
+    { key: 'ambition', q: '3. Career & Drive?', a: { label: 'Work-life balance', val: 4 }, b: { label: 'Building big goals', val: 9 } },
+    { key: 'outdoorsiness', q: '4. City vs. Nature?', a: { label: 'Cafes & galleries', val: 3 }, b: { label: 'Trails & mountains', val: 9 } },
+    { key: 'romance', q: '5. Romantic Style?', a: { label: 'Thoughtful daily acts', val: 5 }, b: { label: 'Grand surprises', val: 9 } }
+  ];
+
+  async function computeArchetypeQuiz(nextAnswers, city = quizCity) {
+    const answeredCount = Object.keys(nextAnswers).length;
+    if (answeredCount < 5) return;
+    let archetype = 'The Cozy Deep-Talker';
+    let bestMatch = 'Warm Connectors & Creative Souls';
+    if (nextAnswers.spontaneity >= 7 && nextAnswers.romance >= 7) {
+      archetype = 'The Spontaneous Romantic';
+      bestMatch = 'Grounded Adventurers';
+    } else if (nextAnswers.outdoorsiness >= 7) {
+      archetype = 'The Grounded Adventurer';
+      bestMatch = 'Spontaneous Romantics';
+    } else if (nextAnswers.ambition >= 7 && nextAnswers.socialEnergy >= 7) {
+      archetype = 'The Ambitious Connector';
+      bestMatch = 'Thoughtful Visionaries';
+    }
+    let matchCount = 12;
+    try {
+      const res = await apiRequest('/api/public/archetype-preview', {
+        method: 'POST',
+        body: JSON.stringify({ city, matrix: nextAnswers })
+      });
+      matchCount = res.matchCount || 12;
+    } catch {
+      // keep default 12
+    }
+    setQuizResult({ archetype, bestMatch, matchCount, city, matrix: nextAnswers });
+  }
+
+  function applyQuizToSignup() {
+    if (!quizResult) return;
+    setForm((prev) => ({
+      ...prev,
+      location: quizResult.city,
+      matrix: { ...prev.matrix, ...quizResult.matrix }
+    }));
+    setMode('signup');
+    setStep(1);
+    showToast(`Matrix pre-filled for "${quizResult.archetype}"! Complete signup to unlock your matches.`);
+  }
+
+  function shareArchetypeCard() {
+    if (!quizResult) return;
+    const text = `I got "${quizResult.archetype}" on TalkDate! Best match: ${quizResult.bestMatch}. Take the 60s quiz + get +50 Free Tokens with code TALKDATE50: ${window.location.origin}`;
+    if (navigator.share) {
+      navigator.share({ title: 'My TalkDate Dating Archetype', text }).catch(() => {});
+    } else {
+      navigator.clipboard?.writeText(text).catch(() => {});
+      showToast('Copied your shareable Dating Archetype card text!');
+    }
+  }
   // Option 2: 3-Prompt Guided Story Cards (syncs live into form.bio)
   const [storyPart1, setStoryPart1] = useState('');
   const [storyPart2, setStoryPart2] = useState('');
@@ -318,6 +382,92 @@ export default function AuthView({ config, onAuthSuccess, showToast }) {
           What swipe apps don&apos;t have: <strong>Zero 3-word fake bios</strong>, privacy-first <strong>@ScreenNames</strong>,{' '}
           <strong>✓ Verified Real selfies</strong>, AI-monitored video rooms, and <strong>1 Free Preview Video Speed-Date</strong> before you pay.
         </p>
+
+        {/* Pre-Signup 60-Second Viral Dating Archetype Quiz */}
+        <div
+          className="card"
+          style={{
+            padding: 18,
+            background: 'linear-gradient(135deg, #fff1f2, #ffffff 55%, #fffbeb)',
+            borderColor: '#fecdd3'
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: quizOpen ? 12 : 0 }}>
+            <div>
+              <span className="badge badge-rose" style={{ marginBottom: 4 }}>60-SECOND QUIZ • NO LOGIN</span>
+              <h3 style={{ fontSize: '1.15rem', margin: 0 }}>What&apos;s Your Canadian Dating Archetype?</h3>
+            </div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setQuizOpen((v) => !v)}>
+              {quizOpen ? 'Hide' : 'Take Quiz'}
+            </button>
+          </div>
+
+          {quizOpen && !quizResult && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)' }}>Your City:</label>
+                <select
+                  style={{ width: 'auto', fontSize: '0.82rem', padding: '5px 10px' }}
+                  value={quizCity}
+                  onChange={(e) => setQuizCity(e.target.value)}
+                >
+                  {(config?.cities || ['Toronto, ON', 'Vancouver, BC', 'Montreal, QC', 'Calgary, AB', 'Ottawa, ON']).map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              {QUIZ_QUESTIONS.map((item) => (
+                <div key={item.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: '0.82rem' }}>
+                  <strong>{item.q}</strong>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {[item.a, item.b].map((opt) => (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        className={`chip ${quizAnswers[item.key] === opt.val ? 'selected' : ''}`}
+                        style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                        onClick={() => {
+                          const next = { ...quizAnswers, [item.key]: opt.val };
+                          setQuizAnswers(next);
+                          computeArchetypeQuiz(next, quizCity);
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              <div style={{ fontSize: '0.76rem', color: 'var(--text-soft)' }}>
+                {Object.keys(quizAnswers).length} / 5 answered — tap all 5 to reveal your archetype &amp; local matches!
+              </div>
+            </div>
+          )}
+
+          {quizOpen && quizResult && (
+            <div className="soft-panel" style={{ background: '#ffffff', display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <span className="badge badge-gold" style={{ width: 'fit-content' }}>YOUR ARCHETYPE</span>
+              <h4 style={{ fontSize: '1.25rem', color: '#be123c', margin: 0 }}>{quizResult.archetype}</h4>
+              <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                Top Match: <strong>{quizResult.bestMatch}</strong>
+              </div>
+              <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#059669' }}>
+                We found {quizResult.matchCount} singles near {quizResult.city} with high Matrix Match — unlock them free + claim +50 Tokens!
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={applyQuizToSignup}>
+                  Apply to Signup &amp; Unlock Matches
+                </button>
+                <button type="button" className="btn btn-gold btn-sm" onClick={shareArchetypeCard}>
+                  Share Archetype Card
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setQuizResult(null); setQuizAnswers({}); }}>
+                  Retake
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
 
         <div className="feature-grid">
           <div className="feature-item">

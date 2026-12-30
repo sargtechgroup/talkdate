@@ -36,14 +36,17 @@ function getCity(location = '') {
 }
 
 export function calculateMatchPotential(viewer, candidate) {
-  // 1. Hobbies Overlap (30%)
+  // 1. Hobbies Overlap (30%) — neutral 50% baseline if either user hasn't picked hobbies yet
   const viewerHobbies = new Set(viewer.hobbies || []);
   const candHobbies = new Set(candidate.hobbies || []);
   const sharedHobbies = [...viewerHobbies].filter((h) => candHobbies.has(h));
-  const unionSize = new Set([...viewerHobbies, ...candHobbies]).size || 1;
-  const jaccard = sharedHobbies.length / unionSize;
-  const bonus = Math.min(sharedHobbies.length * 0.08, 0.35);
-  const hobbiesScore = Math.min(100, Math.round((jaccard * 0.65 + bonus) * 100));
+  let hobbiesScore = 50;
+  if (viewerHobbies.size > 0 && candHobbies.size > 0) {
+    const unionSize = new Set([...viewerHobbies, ...candHobbies]).size || 1;
+    const jaccard = sharedHobbies.length / unionSize;
+    const bonus = Math.min(sharedHobbies.length * 0.08, 0.35);
+    hobbiesScore = Math.min(100, Math.round((jaccard * 0.65 + bonus) * 100));
+  }
 
   // 2. Personality Matrix Alignment (25%)
   const vMatrix = viewer.matrix || {};
