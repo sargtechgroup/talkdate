@@ -307,6 +307,7 @@ export default function VideoDatingView({
   const [syncPrompt, setSyncPrompt] = useState(null);
   const [captionsOn, setCaptionsOn] = useState(false);
   const [liveCaptionText, setLiveCaptionText] = useState('');
+  const [audioVibeMode, setAudioVibeMode] = useState(false);
   const [inPersonMixers, setInPersonMixers] = useState([]);
   const [activeVideoBgId, setActiveVideoBgId] = useState(user.equippedVideoBg || '');
   const speechRecRef = useRef(null);
@@ -1476,7 +1477,10 @@ export default function VideoDatingView({
               autoPlay
               muted
               playsInline
-              style={{ filter: flags.videoRoomBackgrounds && activeBgPack?.videoFilter ? activeBgPack.videoFilter : 'none' }}
+              style={{
+                filter: flags.videoRoomBackgrounds && activeBgPack?.videoFilter ? activeBgPack.videoFilter : 'none',
+                opacity: audioVibeMode && flags.audioVibeCheck && !mutualSpark ? 0.08 : 1
+              }}
             />
             <div className="video-label">
               <Camera size={14} color="#10b981" /> You (@{user.screenName}) {usingVirtualCam ? '• Virtual Cam' : ''}
@@ -1507,11 +1511,38 @@ export default function VideoDatingView({
                     width: '100%',
                     height: '100%',
                     objectFit: 'cover',
-                    filter: blindMode && flags.blindVideoReveal ? 'blur(22px)' : 'none',
+                    filter:
+                      audioVibeMode && flags.audioVibeCheck && !mutualSpark
+                        ? 'blur(28px) brightness(0.6)'
+                        : blindMode && flags.blindVideoReveal
+                        ? 'blur(22px)'
+                        : 'none',
                     transition: 'filter 0.35s ease',
                     display: showRelayImg ? 'none' : 'block'
                   }}
                 />
+                {audioVibeMode && flags.audioVibeCheck && !mutualSpark && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#fff',
+                      textAlign: 'center',
+                      padding: 16,
+                      pointerEvents: 'none'
+                    }}
+                  >
+                    <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'rgba(225,29,72,0.85)', display: 'grid', placeItems: 'center', marginBottom: 10 }}>
+                      <Mic size={28} color="#fff" />
+                    </div>
+                    <strong>2-Min Audio-Only Vibe Check</strong>
+                    <span style={{ fontSize: '0.8rem', opacity: 0.9 }}>Zero camera pressure — tap Spark to unlock video!</span>
+                  </div>
+                )}
                 <img
                   ref={remoteRelayImgRef}
                   alt={`@${partner.screenName} live camera`}
@@ -1578,6 +1609,20 @@ export default function VideoDatingView({
         {/* Controls + AI Flag + Live Paid Emoji Reactions */}
         <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            {flags.audioVibeCheck && (
+              <button
+                type="button"
+                className={`btn btn-sm ${audioVibeMode ? 'btn-gold' : 'btn-secondary'}`}
+                onClick={() => {
+                  const next = !audioVibeMode;
+                  setAudioVibeMode(next);
+                  if (next && roomState === 'connected' && timeLeft > 120) setTimeLeft(120);
+                  showToast(next ? 'Audio-Only Vibe Check ON (2-min, zero camera pressure).' : 'Cameras unlocked!');
+                }}
+              >
+                <Mic size={14} /> {audioVibeMode ? 'Audio-Only ON' : '2-Min Audio Vibe'}
+              </button>
+            )}
             <button className={`btn ${camEnabled ? 'btn-secondary' : 'btn-primary'} btn-sm`} onClick={toggleCam}>
               {camEnabled ? <Video size={15} /> : <VideoOff size={15} />}
               {camEnabled ? 'Camera On' : 'Camera Off'}

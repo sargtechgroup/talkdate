@@ -23,6 +23,8 @@ import {
   CLEAN_LAUNCH_FLAGS,
   DAILY_POLLS,
   calculateCanadianTax,
+  MOOD_INTENTIONS,
+  INTEREST_CLUBS,
   SEO_CITIES,
   SEO_TOPICS,
   SYNC_VIDEO_PROMPTS,
@@ -40,6 +42,7 @@ import {
   PAID_EMOJI_PACKS
 } from './data.js';
 import { calculateMatchPotential, countWords, estimateDistanceKm } from './matching.js';
+import { runLocalMatchBot } from './matchbot.js';
 import { initStorage, getStorageMode, loadDb, saveDb, sanitizePublicUser, sanitizeSelfUser } from './store.js';
 import { moderateText, moderateVideoFrame } from './moderation.js';
 import { ensureVapidConfigured, sendPushToUser } from './push.js';
@@ -466,6 +469,8 @@ app.get('/api/config', (_req, res) => {
     featureFlagCatalog: FEATURE_FLAG_CATALOG,
     cleanLaunchFlags: CLEAN_LAUNCH_FLAGS,
     todayPoll: getTodayPoll(),
+    moodIntentions: MOOD_INTENTIONS,
+    interestClubs: INTEREST_CLUBS,
     turnConfigured: Boolean(
       (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN) ||
         (process.env.METERED_DOMAIN && process.env.METERED_API_KEY) ||
@@ -734,7 +739,170 @@ app.post('/api/auth/login', authRateLimit, (req, res) => {
 });
 
 app.get('/api/auth/me', authMiddleware, (req, res) => {
-  res.json({ user: sanitizeSelfUser(req.user) });
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  if (me) {
+    me.lastActiveAt = new Date().toISOString();
+    saveDb(db);
+  }
+  res.json({ user: sanitizeSelfUser(me || req.user) });
+});
+
+// ── Features 49–56: Differentiators & Zero-API-Key MatchBot ──────────────
+// #52 24-Hour Live Mood / Date-Intention Pills
+app.post('/api/profile/mood', authMiddleware, (req, res) => {
+  const mood = String(req.body?.mood || '').trim().slice(0, 60);
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  if (!mood) {
+    me.liveMood = null;
+  } else {
+    me.liveMood = {
+      text: mood,
+      expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString()
+    };
+  }
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(me) });
+});
+
+// #53 Private 19+ Interest Clubs
+app.get('/api/clubs', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const myClubs = new Set(req.user.clubIds || []);
+  const clubs = INTEREST_CLUBS.map((club) => ({
+    ...club,
+    memberCount: (db.users || []).filter((u) => (u.clubIds || []).includes(club.id)).length,
+    joined: myClubs.has(club.id)
+  }));
+  res.json({ clubs });
+});
+
+app.post('/api/clubs/:clubId/toggle', authMiddleware, (req, res) => {
+  const clubId = req.params.clubId;
+  if (!INTEREST_CLUBS.some((c) => c.id === clubId)) {
+    return res.status(404).json({ error: 'Club not found.' });
+  }
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  me.clubIds = Array.isArray(me.clubIds) ? me.clubIds : [];
+  let joined = false;
+  if (me.clubIds.includes(clubId)) {
+    me.clubIds = me.clubIds.filter((id) => id !== clubId);
+  } else {
+    me.clubIds.push(clubId);
+    joined = true;
+  }
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(me), joined });
+});
+
+// #50 72-Hour "No Pen-Pals" Match Momentum Extension (+48h: 1st Free, then 10 Tokens)
+app.post('/api/matches/:partnerId/extend', authMiddleware, (req, res) => {
+  const partnerId = req.params.partnerId;
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  db.matchExtensions = db.matchExtensions || {};
+  const extKey = [me.id, partnerId].sort().join(':');
+  const info = db.matchExtensions[extKey] || { count: 0, extraHours: 0 };
+
+  let freeUsed = false;
+  if (info.count === 0) {
+    freeUsed = true;
+  } else {
+    if ((me.tokenBalance || 0) < 10) {
+      return res.status(402).json({ error: 'You need 10 Tokens to extend this match timer by +48 hours.' });
+    }
+    me.tokenBalance -= 10;
+    me.billingHistory = me.billingHistory || [];
+    me.billingHistory.unshift({
+      id: `inv-mext-${uuidv4().slice(0, 6)}`,
+      date: new Date().toISOString(),
+      category: 'addon',
+      item: 'Match Momentum Timer +48h Extension (10 Tokens)',
+      amountCad: 0,
+      tokensUsed: 10,
+      paymentMethod: 'TalkDate Tokens',
+      status: 'Paid'
+    });
+  }
+  info.count += 1;
+  info.extraHours += 48;
+  db.matchExtensions[extKey] = info;
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(me), extraHours: info.extraHours, freeUsed });
+});
+
+// #55 First-Date Chemistry Brief (Just for Matched Couples)
+app.get('/api/chat/:partnerId/chemistry-brief', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  const partner = db.users.find((u) => u.id === req.params.partnerId);
+  if (!partner) return res.status(404).json({ error: 'Match not found.' });
+
+  const mp = calculateMatchPotential(me, partner);
+  const topSharedPassions = [...(mp.sharedHobbies || [])];
+  if (topSharedPassions.length < 3 && me.lifestyle?.relationshipGoal && me.lifestyle.relationshipGoal === partner.lifestyle?.relationshipGoal) {
+    topSharedPassions.push(me.lifestyle.relationshipGoal);
+  }
+  if (topSharedPassions.length < 3 && me.lifestyle?.pets && me.lifestyle.pets === partner.lifestyle?.pets) {
+    topSharedPassions.push(me.lifestyle.pets);
+  }
+  if (topSharedPassions.length === 0) {
+    topSharedPassions.push('Great conversation', 'Trying new local spots', 'Meaningful dating');
+  }
+
+  let biggestDiff = -1;
+  let debateDim = MATRIX_DIMENSIONS[0];
+  for (const dim of MATRIX_DIMENSIONS) {
+    const a = Number(me.matrix?.[dim.key] ?? 5);
+    const b = Number(partner.matrix?.[dim.key] ?? 5);
+    const diff = Math.abs(a - b);
+    if (diff > biggestDiff) {
+      biggestDiff = diff;
+      debateDim = dim;
+    }
+  }
+  const playfulDebate = {
+    dimension: debateDim.label,
+    prompt: `${debateDim.lowLabel} vs. ${debateDim.highLabel} — you two sit ${biggestDiff} points apart! Ask who's right over coffee.`
+  };
+
+  const cityA = String(me.location || '').split(',')[0].trim().toLowerCase();
+  const cityB = String(partner.location || '').split(',')[0].trim().toLowerCase();
+  const spots = (db.sponsoredDateSpots || []).filter((s) => s.active !== false);
+  const recommendedSpot =
+    spots.find((s) => {
+      const sc = String(s.city || '').toLowerCase();
+      return (cityA && sc.includes(cityA)) || (cityB && sc.includes(cityB));
+    }) ||
+    spots[0] || {
+      venueName: 'Local Partner Cafe & Wine Bar',
+      city: partner.location || 'Canada',
+      offer: '10% Off First Date with code TALKDATE10'
+    };
+
+  res.json({
+    partnerScreenName: partner.screenName,
+    overallScore: mp.overall,
+    topSharedPassions: topSharedPassions.slice(0, 3),
+    playfulDebate,
+    recommendedSpot
+  });
+});
+
+// #56 Local Zero-API-Key Match Concierge Bot
+app.post('/api/matchbot/chat', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const me = db.users.find((u) => u.id === req.user.id);
+  const result = runLocalMatchBot({
+    viewer: me,
+    message: req.body?.message || '',
+    db,
+    sanitizePublicUser,
+    isBlockedBetween
+  });
+  res.json(result);
 });
 
 // ── Email Verification & Forgot / Reset Password ───────────────────────────
@@ -2239,6 +2407,7 @@ app.put('/api/profile', authMiddleware, (req, res) => {
     'freeTonight',
     'travelCity',
     'emailDripOptIn',
+    'lockedPhotoUrls',
     'photos'
   ];
   if (updates.screenName) {
@@ -2280,11 +2449,20 @@ app.get('/api/discover', authMiddleware, (req, res) => {
     freeTonightOnly = '',
     maxDistanceKm = '',
     travelCity = '',
-    samePollAnswer = ''
+    samePollAnswer = '',
+    mood = '',
+    clubId = ''
   } = req.query;
+
+  // Touch viewer's active timestamp for Zero-Ghost Guarantee
+  const selfRec = db.users.find((u) => u.id === viewer.id);
+  if (selfRec) selfRec.lastActiveAt = new Date().toISOString();
 
   const todayPoll = getTodayPoll();
   const viewerPollChoice = viewer.dailyPollAnswer?.pollId === todayPoll.id ? viewer.dailyPollAnswer.choice : null;
+  const ghostCutoffMs = Date.now() - 14 * 86400000;
+  const weekCutoffMs = Date.now() - 7 * 86400000;
+  const zeroGhostOn = db.featureFlags?.zeroGhostGuarantee !== false;
 
   const myLikes = new Set(db.likes.filter((l) => l.from === viewer.id).map((l) => l.to));
   const likedMe = new Set(db.likes.filter((l) => l.to === viewer.id).map((l) => l.from));
@@ -2313,6 +2491,14 @@ app.get('/api/discover', authMiddleware, (req, res) => {
       if (dealbreakerSameGoal === 'true' && viewer.lifestyle?.relationshipGoal && u.lifestyle?.relationshipGoal !== viewer.lifestyle.relationshipGoal) return false;
       if (dealbreakerWantsKids === 'true' && !['Want Someday', 'Have & Want More', 'Open to Either'].includes(u.lifestyle?.kids || '')) return false;
       if (freeTonightOnly === 'true' && !u.freeTonight) return false;
+      if (zeroGhostOn && !String(u.id).startsWith('user-')) {
+        const lastMs = new Date(u.lastActiveAt || u.createdAt || Date.now()).getTime();
+        if (lastMs < ghostCutoffMs) return false;
+      }
+      if (mood && (!u.liveMood || new Date(u.liveMood.expiresAt).getTime() <= nowMs || u.liveMood.text !== mood)) {
+        return false;
+      }
+      if (clubId && !(u.clubIds || []).includes(clubId)) return false;
       if (samePollAnswer === 'true' && viewerPollChoice) {
         const cChoice = u.dailyPollAnswer?.pollId === todayPoll.id ? u.dailyPollAnswer.choice : getDeterministicPollChoice(u.id);
         if (cChoice !== viewerPollChoice) return false;
@@ -2339,10 +2525,31 @@ app.get('/api/discover', authMiddleware, (req, res) => {
         candidate.dailyPollAnswer?.pollId === todayPoll.id
           ? candidate.dailyPollAnswer.choice
           : getDeterministicPollChoice(candidate.id);
+      const lastActMs = new Date(candidate.lastActiveAt || candidate.createdAt || nowMs).getTime();
+      const activeThisWeek = String(candidate.id).startsWith('user-') || lastActMs >= weekCutoffMs;
+      const activeLiveMood =
+        candidate.liveMood && new Date(candidate.liveMood.expiresAt).getTime() > nowMs
+          ? candidate.liveMood
+          : null;
+      const threadMsgCount = (db.messages || []).filter(
+        (m) =>
+          (m.from === viewer.id && m.to === candidate.id) ||
+          (m.from === candidate.id && m.to === viewer.id)
+      ).length;
+      const hadVideoDate = (db.videoRecordings || []).some((r) => {
+        const pIds = r.participantIds || [];
+        return pIds.includes(viewer.id) && pIds.includes(candidate.id);
+      });
       return {
         ...sanitizePublicUser(candidate),
         isBoosted,
         distanceKm,
+        activeThisWeek,
+        liveMood: activeLiveMood,
+        clubIds: candidate.clubIds || [],
+        lockedPhotoUrls: candidate.lockedPhotoUrls || [],
+        conversationMsgCount: threadMsgCount,
+        privatePhotosUnlocked: threadMsgCount >= 10 || hadVideoDate,
         superIntro: incomingSuperIntros.get(candidate.id) || null,
         incomingLikeNote,
         todayPollChoice,
@@ -2452,10 +2659,24 @@ app.get('/api/matches', authMiddleware, (req, res) => {
         (m) => (m.from === viewer.id && m.to === u.id) || (m.from === u.id && m.to === viewer.id)
       );
       const lastMessage = thread[thread.length - 1] || null;
+      const likeA = db.likes.find((l) => l.from === viewer.id && l.to === u.id);
+      const likeB = db.likes.find((l) => l.from === u.id && l.to === viewer.id);
+      const matchMs = Math.max(
+        new Date(likeA?.createdAt || Date.now()).getTime(),
+        new Date(likeB?.createdAt || Date.now()).getTime()
+      );
+      const extKey = [viewer.id, u.id].sort().join(':');
+      const extInfo = db.matchExtensions?.[extKey] || { count: 0, extraHours: 0 };
+      const expiresAt = new Date(matchMs + (72 + extInfo.extraHours) * 3600000).toISOString();
+      const hoursLeft = Math.max(0, Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 3600000));
       return {
         ...sanitizePublicUser(u),
         matchPotential: calculateMatchPotential(viewer, u),
-        lastMessage
+        lastMessage,
+        messageCount: thread.length,
+        momentumUnlocked: thread.length >= 3,
+        momentumHoursLeft: hoursLeft,
+        freeExtendAvailable: extInfo.count === 0
       };
     });
 

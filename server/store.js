@@ -162,6 +162,7 @@ function createInitialDb() {
     sponsoredDateSpots: INITIAL_SPONSORED_SPOTS,
     inPersonMixers: INITIAL_IN_PERSON_MIXERS,
     marketingCampaigns: [],
+    matchExtensions: {},
     vapidKeys: null
   };
 }
@@ -339,6 +340,27 @@ function migrateDbIfNeeded(db) {
   if (!Array.isArray(db.sponsoredDateSpots)) { db.sponsoredDateSpots = INITIAL_SPONSORED_SPOTS; changed = true; }
   if (!Array.isArray(db.inPersonMixers)) { db.inPersonMixers = INITIAL_IN_PERSON_MIXERS; changed = true; }
   if (!Array.isArray(db.marketingCampaigns)) { db.marketingCampaigns = []; changed = true; }
+  if (!db.matchExtensions || typeof db.matchExtensions !== 'object') { db.matchExtensions = {}; changed = true; }
+
+  // Seed active timestamps & niche club memberships on demo profiles for vibrancy
+  const clubSeedMap = {
+    'user-maya': ['club-toronto-run', 'club-30-pros'],
+    'user-priya': ['club-van-dogs'],
+    'user-liam': ['club-mtl-food', 'club-30-pros'],
+    'user-elena': ['club-30-pros'],
+    'user-jordan': ['club-board-games'],
+    'user-marcus': ['club-van-dogs']
+  };
+  for (const u of db.users || []) {
+    if (!u.lastActiveAt && clubSeedMap[u.id]) {
+      u.lastActiveAt = new Date().toISOString();
+      changed = true;
+    }
+    if (!Array.isArray(u.clubIds) && clubSeedMap[u.id]) {
+      u.clubIds = [...clubSeedMap[u.id]];
+      changed = true;
+    }
+  }
 
   // Prune 7-day video date recordings older than their expiresAt timestamp (NEVER purge Legal Hold)
   const beforeRec = db.videoRecordings.length;

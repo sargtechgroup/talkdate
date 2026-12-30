@@ -30,6 +30,40 @@ export default function ChatView({
   const [showGiftTray, setShowGiftTray] = useState(false);
   const [wingmanTips, setWingmanTips] = useState([]);
   const [sendingClip, setSendingClip] = useState(false);
+  const [chemistryBrief, setChemistryBrief] = useState(null);
+  const [showBrief, setShowBrief] = useState(false);
+
+  async function handleToggleBrief() {
+    if (!activePartner) return;
+    if (showBrief) {
+      setShowBrief(false);
+      return;
+    }
+    try {
+      const res = await apiRequest(`/api/chat/${activePartner.id}/chemistry-brief`);
+      setChemistryBrief(res);
+      setShowBrief(true);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleExtendMomentum() {
+    if (!activePartner) return;
+    try {
+      const res = await apiRequest(`/api/matches/${activePartner.id}/extend`, { method: 'POST' });
+      if (res.user) onUserUpdate?.(res.user);
+      showToast(res.freeUsed ? 'Match timer extended by +48h (Free)!' : 'Match timer extended by +48h (10 Tokens).');
+      loadMatches();
+      setActivePartner((prev) =>
+        prev
+          ? { ...prev, momentumHoursLeft: (prev.momentumHoursLeft || 0) + 48, freeExtendAvailable: false }
+          : prev
+      );
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
 
   async function handleLoadWingman() {
     if (!activePartner) return;
@@ -443,6 +477,26 @@ export default function ChatView({
                   >
                     <Video size={14} /> Video Date
                   </button>
+                  {flags.firstDateChemistryBrief && (
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${showBrief ? 'btn-primary' : 'btn-secondary'}`}
+                      onClick={handleToggleBrief}
+                      title="First-Date Chemistry Brief"
+                    >
+                      Date Brief
+                    </button>
+                  )}
+                  {flags.noPenPalsTimer && !activePartner.momentumUnlocked && (
+                    <button
+                      type="button"
+                      className="btn btn-gold btn-sm"
+                      onClick={handleExtendMomentum}
+                      title="72-Hour No Pen-Pals Timer — click to add +48h"
+                    >
+                      {activePartner.momentumHoursLeft ?? 72}h left (+48h {activePartner.freeExtendAvailable ? 'Free' : '10t'})
+                    </button>
+                  )}
                   {flags.scheduledVideoCalendar && (
                     <button
                       type="button"
@@ -512,6 +566,50 @@ export default function ChatView({
                   </button>
                 </div>
               </div>
+
+              {showBrief && chemistryBrief && (
+                <div
+                  style={{
+                    padding: '12px 16px',
+                    background: 'linear-gradient(135deg, #fff1f2, #fffbeb)',
+                    borderBottom: '1px solid #fecdd3',
+                    fontSize: '0.84rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong style={{ color: '#be123c' }}>
+                      First-Date Chemistry Brief • {chemistryBrief.overallScore}% Match
+                    </strong>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowBrief(false)}>Close</button>
+                  </div>
+                  <div>
+                    <strong>Top 3 Shared Passions:</strong> {(chemistryBrief.topSharedPassions || []).join(' • ')}
+                  </div>
+                  <div>
+                    <strong>Playful Debate ({chemistryBrief.playfulDebate?.dimension}):</strong> {chemistryBrief.playfulDebate?.prompt}
+                  </div>
+                  {chemistryBrief.recommendedSpot && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                      <span>
+                        <strong>Partner Spot:</strong> {chemistryBrief.recommendedSpot.venueName} ({chemistryBrief.recommendedSpot.city}) — {chemistryBrief.recommendedSpot.offer}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          setText(`Want to check out ${chemistryBrief.recommendedSpot.venueName}? We get ${chemistryBrief.recommendedSpot.offer}!`);
+                          setShowBrief(false);
+                        }}
+                      >
+                        Suggest Spot
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="chat-messages">
                 {messages.map((msg) => {

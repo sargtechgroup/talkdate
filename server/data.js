@@ -74,7 +74,33 @@ export const FEATURE_FLAG_CATALOG = [
   { key: 'videoRoomBackgrounds', name: '45. Custom Video Room Backgrounds & Filters', category: 'Revenue', description: '40 Token packs (Fireplace, Paris Rooftop, Neon Lounge, Sunset Beach).' },
   { key: 'sponsoredDateSpots', name: '46. Local Restaurant/Café Date-Spot Sponsors', category: 'Revenue', description: '$199–$499 CAD/mo partner venues with 10% couple coupons in Date Planner.' },
   { key: 'sponsoredVideoMixers', name: '47. Sponsored Themed Video Mixers', category: 'Revenue', description: 'Brand partnership banners & flat-fee sponsorships on themed Video Events.' },
-  { key: 'inPersonMixers', name: '48. Ticketed Live In-Person Singles Mixers', category: 'Revenue', description: 'Built-in $25–$45 CAD event tickets with verified check-in passes.' }
+  { key: 'inPersonMixers', name: '48. Ticketed Live In-Person Singles Mixers', category: 'Revenue', description: 'Built-in $25–$45 CAD event tickets with verified check-in passes.' },
+  // ── Category-Defining Differentiators + Zero-API-Key MatchBot (Features 49–56) ──
+  { key: 'zeroGhostGuarantee', name: '49. Zero-Ghost Guarantee (14-Day Active)', category: 'Safety', description: 'Auto-hide profiles inactive for 14+ days & show Active This Week badge.' },
+  { key: 'noPenPalsTimer', name: '50. 72-Hour "No Pen-Pals" Momentum Timer', category: 'Chat', description: 'Friendly 72h match countdown to send 3 messages or video date (+48h extend).' },
+  { key: 'audioVibeCheck', name: '51. 2-Min Audio-Only "Vibe Check" Mixer', category: 'Video', description: 'Zero camera pressure voice-only speed date; cameras unlock on mutual Spark.' },
+  { key: 'liveMoodPills', name: '52. 24-Hour Live Mood / Intention Pills', category: 'Matching', description: 'Share your live 24h date vibe (e.g. Coffee walk today, Video chat tonight).' },
+  { key: 'interestClubs', name: '53. Private 19+ Interest Clubs', category: 'Growth', description: 'Curated Canadian hobby & career clubs with member counts & club filters.' },
+  { key: 'conversationUnlockPhotos', name: '54. Conversation-Unlock Private Photos', category: 'Safety', description: 'Lock extra photos behind 10 messages or 1 Video Date for extra privacy.' },
+  { key: 'firstDateChemistryBrief', name: '55. First-Date Chemistry Brief in Chat', category: 'Chat', description: 'Private couple brief: top 3 shared passions, playful debate & 10% partner spot.' },
+  { key: 'matchmakerBot', name: '56. Match Concierge Bot (No API Key)', category: 'Matching', description: 'Built-in local natural-language concierge that finds matches & gives profile tips.' }
+];
+
+export const MOOD_INTENTIONS = [
+  'Coffee walk today',
+  '5-min video chat tonight',
+  'Looking for a concert buddy',
+  'Deep late-night talk',
+  'Patio drinks this weekend',
+  'Dog park hangout'
+];
+
+export const INTEREST_CLUBS = [
+  { id: 'club-toronto-run', name: 'Toronto Run Club Singles', city: 'Toronto, ON', tag: 'Fitness & Outdoors', description: '5K waterfront runs followed by post-run coffee & live video mixers.' },
+  { id: 'club-van-dogs', name: 'Vancouver Dog Owners', city: 'Vancouver, BC', tag: 'Pets & Trails', description: 'Dog-friendly trails, beach walks, and Dog Lovers speed-dating.' },
+  { id: 'club-mtl-food', name: 'Montreal Foodies & Wine', city: 'Montreal, QC', tag: 'Food & Culture', description: 'Hidden bistros, bilingual foodie talks, and candlelight mixers.' },
+  { id: 'club-30-pros', name: '30+ Healthcare & Tech Pros', city: 'All Canada', tag: '30+ Career', description: 'Driven Canadian professionals ready for genuine long-term love.' },
+  { id: 'club-board-games', name: 'Board Gamers & Sci-Fi', city: 'All Canada', tag: 'Games & Trivia', description: 'Strategy nights, trivia prompts, and nerdy deep-dive video dates.' }
 ];
 
 export const PROFILE_FRAMES = [

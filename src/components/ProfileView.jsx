@@ -17,6 +17,7 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
     bio: user.bio || '',
     photos: user.photos || [],
     hobbies: user.hobbies || [],
+    lockedPhotoUrls: user.lockedPhotoUrls || [],
     lifestyle: user.lifestyle || {},
     paused: Boolean(user.paused),
     freeTonight: Boolean(user.freeTonight),
@@ -840,6 +841,29 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
                 </button>
               </div>
               <div style={{ padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {idx !== 0 && flags.conversationUnlockPhotos && (
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${(form.lockedPhotoUrls || []).includes(url) ? 'btn-gold' : 'btn-secondary'}`}
+                    style={{ fontSize: '0.7rem', padding: '4px 8px' }}
+                    onClick={() => {
+                      setForm((prev) => {
+                        const cur = prev.lockedPhotoUrls || [];
+                        const isLocked = cur.includes(url);
+                        if (!isLocked && cur.length >= 2) {
+                          showToast('You can lock up to 2 private photos.');
+                          return prev;
+                        }
+                        return {
+                          ...prev,
+                          lockedPhotoUrls: isLocked ? cur.filter((x) => x !== url) : [...cur, url]
+                        };
+                      });
+                    }}
+                  >
+                    {(form.lockedPhotoUrls || []).includes(url) ? 'Locked (10 msgs)' : 'Lock Private'}
+                  </button>
+                )}
                 {idx !== 0 && (
                   <button
                     type="button"

@@ -96,6 +96,12 @@ function ProfileCard({ profile, flags, onLike, onOpenStory, onOpenChat }) {
             {flags?.activeResponseBadges && (
               <span className="badge badge-purple">Active</span>
             )}
+            {flags?.zeroGhostGuarantee && profile.activeThisWeek && (
+              <span className="badge badge-emerald">Active This Week</span>
+            )}
+            {flags?.liveMoodPills && profile.liveMood?.text && (
+              <span className="badge badge-rose">{profile.liveMood.text}</span>
+            )}
             {flags?.freeTonightToggle && profile.freeTonight && (
               <span className="badge badge-emerald">Free Tonight</span>
             )}
@@ -252,6 +258,81 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
   const [sparkMatch, setSparkMatch] = useState(null);
   const [dailyPoll, setDailyPoll] = useState(null);
   const [samePollOnly, setSamePollOnly] = useState(false);
+  const [clubs, setClubs] = useState([]);
+  const [activeClubId, setActiveClubId] = useState('');
+  const [myMood, setMyMood] = useState(
+    user?.liveMood && new Date(user.liveMood.expiresAt).getTime() > Date.now()
+      ? user.liveMood.text
+      : ''
+  );
+  // Zero-API-Key Match Concierge Bot state
+  const [botOpen, setBotOpen] = useState(false);
+  const [botInput, setBotInput] = useState('');
+  const [botReply, setBotReply] = useState('');
+  const [botMatches, setBotMatches] = useState([]);
+  const [botQuickPrompts, setBotQuickPrompts] = useState([
+    'Find verified dog lovers near me',
+    'Who is free tonight for video?',
+    'Matches 25 to 35 in Toronto',
+    'Give me profile tips to get more matches'
+  ]);
+  const [botBusy, setBotBusy] = useState(false);
+
+  async function loadClubs() {
+    try {
+      const res = await apiRequest('/api/clubs');
+      setClubs(res.clubs || []);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleToggleClub(clubId) {
+    try {
+      const res = await apiRequest(`/api/clubs/${clubId}/toggle`, { method: 'POST' });
+      if (res.user) onUserUpdate?.(res.user);
+      showToast(res.joined ? 'Joined club!' : 'Left club.');
+      loadClubs();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleSetMood(moodText) {
+    const nextMood = myMood === moodText ? '' : moodText;
+    try {
+      const res = await apiRequest('/api/profile/mood', {
+        method: 'POST',
+        body: JSON.stringify({ mood: nextMood })
+      });
+      setMyMood(nextMood);
+      if (res.user) onUserUpdate?.(res.user);
+      showToast(nextMood ? `24h Vibe set: "${nextMood}"` : '24h Vibe cleared.');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleAskMatchBot(promptText) {
+    const q = String(promptText ?? botInput).trim();
+    if (!q) return;
+    setBotBusy(true);
+    setBotOpen(true);
+    try {
+      const res = await apiRequest('/api/matchbot/chat', {
+        method: 'POST',
+        body: JSON.stringify({ message: q })
+      });
+      setBotReply(res.reply || '');
+      setBotMatches(res.matches || []);
+      if (Array.isArray(res.quickPrompts)) setBotQuickPrompts(res.quickPrompts);
+      setBotInput('');
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setBotBusy(false);
+    }
+  }
 
   const profileStrength = computeProfileStrength(user);
 
@@ -391,6 +472,7 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
     loadViewers();
     loadNextEvent();
     loadDailyPoll();
+    loadClubs();
   }
 
   async function handleDailyCheckIn() {
@@ -662,11 +744,50 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
         {/* Hero Photo Gallery */}
         <div className={`card ${spFrameClass}`} style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ position: 'relative', borderRadius: 18, overflow: 'hidden', background: '#f8eff2' }}>
-            <img
-              src={heroPhoto}
-              alt={sp.screenName}
-              style={{ width: '100%', height: 440, maxHeight: '62vh', objectFit: 'cover', display: 'block' }}
-            />
+            {(() => {
+              const isLockedPhoto =
+                flags.conversationUnlockPhotos &&
+                (sp.lockedPhotoUrls || []).includes(heroPhoto) &&
+                !sp.privatePhotosUnlocked;
+              return (
+                <>
+                  <img
+                    src={heroPhoto}
+                    alt={sp.screenName}
+                    style={{
+                      width: '100%',
+                      height: 440,
+                      maxHeight: '62vh',
+                      objectFit: 'cover',
+                      display: 'block',
+                      filter: isLockedPhoto ? 'blur(22px)' : 'none'
+                    }}
+                  />
+                  {isLockedPhoto && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        background: 'rgba(31,22,38,0.45)',
+                        color: '#fff',
+                        textAlign: 'center',
+                        padding: 20
+                      }}
+                    >
+                      <Lock size={34} style={{ marginBottom: 8 }} />
+                      <strong style={{ fontSize: '1.1rem' }}>Private Photo Locked</strong>
+                      <div style={{ fontSize: '0.86rem', opacity: 0.92, marginTop: 4 }}>
+                        Unlocks after 10 messages or 1 Video Date ({sp.conversationMsgCount || 0}/10)
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -735,6 +856,12 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
             )}
             {flags?.activeResponseBadges && (
               <span className="badge badge-purple">Active</span>
+            )}
+            {flags?.zeroGhostGuarantee && profile.activeThisWeek && (
+              <span className="badge badge-emerald">Active This Week</span>
+            )}
+            {flags?.liveMoodPills && profile.liveMood?.text && (
+              <span className="badge badge-rose">{profile.liveMood.text}</span>
             )}
             {flags?.freeTonightToggle && sp.freeTonight && (
               <span className="badge badge-emerald">Free Tonight</span>
@@ -1000,6 +1127,155 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
               Complete Profile →
             </button>
           )}
+        </div>
+      )}
+
+      {/* Match Concierge Bot (100% Local — Zero API Keys) */}
+      {flags.matchmakerBot !== false && (
+        <div
+          className="card"
+          style={{
+            marginBottom: 14,
+            padding: '12px 16px',
+            background: 'linear-gradient(135deg, #f5f3ff, #ffffff)',
+            borderColor: '#ddd6fe'
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div>
+              <strong style={{ color: '#6d28d9', fontSize: '0.94rem' }}>Match Concierge — Ask for Your Ideal Match</strong>
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                Instant local search &amp; profile coaching (zero wait, zero external API needed).
+              </div>
+            </div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setBotOpen((v) => !v)}>
+              {botOpen ? 'Hide Concierge' : 'Ask Concierge'}
+            </button>
+          </div>
+          {botOpen && (
+            <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="chip-grid">
+                {botQuickPrompts.map((qp) => (
+                  <button
+                    key={qp}
+                    type="button"
+                    className="chip"
+                    style={{ fontSize: '0.74rem', padding: '4px 10px' }}
+                    onClick={() => handleAskMatchBot(qp)}
+                  >
+                    {qp}
+                  </button>
+                ))}
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleAskMatchBot(botInput);
+                }}
+                style={{ display: 'flex', gap: 8 }}
+              >
+                <input
+                  placeholder="e.g. Verified dog lovers in Toronto 25 to 35"
+                  value={botInput}
+                  onChange={(e) => setBotInput(e.target.value)}
+                />
+                <button type="submit" className="btn btn-primary btn-sm" disabled={botBusy}>
+                  {botBusy ? 'Searching...' : 'Find'}
+                </button>
+              </form>
+              {botReply && (
+                <div className="soft-panel" style={{ background: '#fff', fontSize: '0.84rem', whiteSpace: 'pre-line' }}>
+                  {botReply}
+                </div>
+              )}
+              {botMatches.length > 0 && (
+                <div style={{ display: 'flex', gap: 10, overflowX: 'auto' }}>
+                  {botMatches.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => openProfileStory(m)}
+                      className="soft-panel"
+                      style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 205, textAlign: 'left', padding: 10, background: '#fff' }}
+                    >
+                      <img src={m.photos?.[0]} alt={m.screenName} style={{ width: 42, height: 42, borderRadius: '50%', objectFit: 'cover' }} />
+                      <div>
+                        <strong style={{ fontSize: '0.84rem' }}>@{m.screenName}, {m.age}</strong>
+                        <div style={{ fontSize: '0.74rem', color: '#e11d48', fontWeight: 700 }}>
+                          {m.matchPotential?.overall || 0}% • {m.location}
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 24-Hour Live Mood / Date-Intention Pills */}
+      {flags.liveMoodPills !== false && (config?.moodIntentions || []).length > 0 && (
+        <div className="card" style={{ marginBottom: 14, padding: '12px 16px' }}>
+          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-soft)', marginBottom: 8 }}>
+            YOUR 24-HOUR DATE VIBE {myMood ? `• Active: "${myMood}"` : '(TAP TO SET)'}
+          </div>
+          <div className="chip-grid">
+            {(config.moodIntentions || []).map((moodText) => (
+              <button
+                key={moodText}
+                type="button"
+                className={`chip ${myMood === moodText ? 'selected' : ''}`}
+                style={{ fontSize: '0.76rem', padding: '5px 11px' }}
+                onClick={() => handleSetMood(moodText)}
+              >
+                {moodText}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Private 19+ Interest Clubs */}
+      {flags.interestClubs !== false && clubs.length > 0 && (
+        <div className="card" style={{ marginBottom: 16, padding: '12px 16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
+            <strong style={{ fontSize: '0.9rem' }}>Private 19+ Interest Clubs</strong>
+            {activeClubId && (
+              <button type="button" className="chip selected" style={{ fontSize: '0.72rem', padding: '3px 9px' }} onClick={() => setActiveClubId('')}>
+                Clear Club Filter
+              </button>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
+            {clubs.map((club) => (
+              <div key={club.id} className="soft-panel" style={{ minWidth: 215, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                  <strong style={{ fontSize: '0.82rem' }}>{club.name}</strong>
+                  <span className="badge badge-purple" style={{ fontSize: '0.66rem' }}>{club.memberCount}</span>
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{club.city} • {club.tag}</div>
+                <div style={{ display: 'flex', gap: 6, marginTop: 'auto' }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${club.joined ? 'btn-gold' : 'btn-secondary'}`}
+                    style={{ fontSize: '0.72rem', padding: '4px 8px' }}
+                    onClick={() => handleToggleClub(club.id)}
+                  >
+                    {club.joined ? 'Joined' : 'Join'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${activeClubId === club.id ? 'btn-primary' : 'btn-ghost'}`}
+                    style={{ fontSize: '0.72rem', padding: '4px 8px' }}
+                    onClick={() => setActiveClubId(activeClubId === club.id ? '' : club.id)}
+                  >
+                    {activeClubId === club.id ? 'Filtering' : 'Browse'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -1389,6 +1665,7 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
         <div className="profiles-grid">
           {profiles
             .filter((p) => !samePollOnly || !dailyPoll?.myAnswer || p.todayPollChoice === dailyPoll.myAnswer)
+            .filter((p) => !activeClubId || (p.clubIds || []).includes(activeClubId))
             .map((p) => (
               <ProfileCard
                 key={p.id}
