@@ -21,6 +21,8 @@ import {
   FEATURE_FLAG_CATALOG,
   DEFAULT_FEATURE_FLAGS,
   CLEAN_LAUNCH_FLAGS,
+  DAILY_POLLS,
+  calculateCanadianTax,
   SEO_CITIES,
   SEO_TOPICS,
   SYNC_VIDEO_PROMPTS,
@@ -352,6 +354,64 @@ function adminMiddleware(req, res, next) {
   next();
 }
 
+function getTodayPoll() {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), 0, 0);
+  const dayOfYear = Math.floor((now - start) / 86400000);
+  return DAILY_POLLS[dayOfYear % DAILY_POLLS.length];
+}
+
+function getDeterministicPollChoice(userId = '') {
+  let sum = 0;
+  for (let i = 0; i < userId.length; i++) sum += userId.charCodeAt(i);
+  return sum % 2 === 0 ? 'A' : 'B';
+}
+
+function getPollStats(db, pollId) {
+  let countA = 0;
+  let countB = 0;
+  for (const u of db.users || []) {
+    if (u.isAdmin) continue;
+    const ch =
+      u.dailyPollAnswer?.pollId === pollId
+        ? u.dailyPollAnswer.choice
+        : getDeterministicPollChoice(u.id);
+    if (ch === 'A') countA += 1;
+    else countB += 1;
+  }
+  return { countA, countB };
+}
+
+// ── Daily Fun Poll ("Today's Question") ────────────────────────────────────
+app.get('/api/daily-poll', authMiddleware, (req, res) => {
+  const db = loadDb();
+  const poll = getTodayPoll();
+  const myAnswer = req.user.dailyPollAnswer?.pollId === poll.id ? req.user.dailyPollAnswer.choice : null;
+  res.json({ poll, myAnswer, stats: getPollStats(db, poll.id) });
+});
+
+app.post('/api/daily-poll/vote', authMiddleware, (req, res) => {
+  const choice = req.body?.choice === 'B' ? 'B' : 'A';
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  const poll = getTodayPoll();
+  user.dailyPollAnswer = { pollId: poll.id, choice, at: new Date().toISOString() };
+  saveDb(db);
+  res.json({ poll, myAnswer: choice, user: sanitizeSelfUser(user), stats: getPollStats(db, poll.id) });
+});
+
+// ── Helcim Recurring Auto-Renew Toggle ─────────────────────────────────────
+app.post('/api/billing/auto-renew', authMiddleware, (req, res) => {
+  const enabled = Boolean(req.body?.enabled);
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  user.subscription = user.subscription || {};
+  user.subscription.autoRenew = enabled;
+  user.subscription.billingProvider = isHelcimEnabled() ? 'Helcim Recurring (CAD)' : 'Standard';
+  saveDb(db);
+  res.json({ user: sanitizeSelfUser(user) });
+});
+
 // ── Public Archetype Quiz Match Count Preview (No Login Required) ─────────
 app.post('/api/public/archetype-preview', (req, res) => {
   const { city = 'Toronto, ON', matrix = {} } = req.body || {};
@@ -405,6 +465,7 @@ app.get('/api/config', (_req, res) => {
     featureFlags: db.featureFlags || DEFAULT_FEATURE_FLAGS,
     featureFlagCatalog: FEATURE_FLAG_CATALOG,
     cleanLaunchFlags: CLEAN_LAUNCH_FLAGS,
+    todayPoll: getTodayPoll(),
     turnConfigured: Boolean(
       (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN) ||
         (process.env.METERED_DOMAIN && process.env.METERED_API_KEY) ||
@@ -922,6 +983,9 @@ app.post('/api/billing/helcim/verify', authMiddleware, async (req, res) => {
   if (updated && updated.billingHistory?.[0]) {
     updated.billingHistory[0].paymentMethod = 'Helcim (CAD)';
     updated.billingHistory[0].helcimTransactionId = txId;
+    if (Number(updated.billingHistory[0].amountCad || 0) > 0) {
+      updated.billingHistory[0].taxInfo = calculateCanadianTax(updated.billingHistory[0].amountCad, updated.location);
+    }
     saveDb(loadDb());
   }
   res.json({ user: sanitizeSelfUser(updated || req.user), transactionId: txId });
@@ -2215,8 +2279,12 @@ app.get('/api/discover', authMiddleware, (req, res) => {
     dealbreakerWantsKids = '',
     freeTonightOnly = '',
     maxDistanceKm = '',
-    travelCity = ''
+    travelCity = '',
+    samePollAnswer = ''
   } = req.query;
+
+  const todayPoll = getTodayPoll();
+  const viewerPollChoice = viewer.dailyPollAnswer?.pollId === todayPoll.id ? viewer.dailyPollAnswer.choice : null;
 
   const myLikes = new Set(db.likes.filter((l) => l.from === viewer.id).map((l) => l.to));
   const likedMe = new Set(db.likes.filter((l) => l.to === viewer.id).map((l) => l.from));
@@ -2245,6 +2313,10 @@ app.get('/api/discover', authMiddleware, (req, res) => {
       if (dealbreakerSameGoal === 'true' && viewer.lifestyle?.relationshipGoal && u.lifestyle?.relationshipGoal !== viewer.lifestyle.relationshipGoal) return false;
       if (dealbreakerWantsKids === 'true' && !['Want Someday', 'Have & Want More', 'Open to Either'].includes(u.lifestyle?.kids || '')) return false;
       if (freeTonightOnly === 'true' && !u.freeTonight) return false;
+      if (samePollAnswer === 'true' && viewerPollChoice) {
+        const cChoice = u.dailyPollAnswer?.pollId === todayPoll.id ? u.dailyPollAnswer.choice : getDeterministicPollChoice(u.id);
+        if (cChoice !== viewerPollChoice) return false;
+      }
       if (maxKm > 0) {
         const km = estimateDistanceKm(effectiveViewer.travelCity || effectiveViewer.location, u.location);
         if (km !== null && km > maxKm) return false;
@@ -2263,12 +2335,17 @@ app.get('/api/discover', authMiddleware, (req, res) => {
             comment: incomingLikeRec.comment
           }
         : null;
+      const todayPollChoice =
+        candidate.dailyPollAnswer?.pollId === todayPoll.id
+          ? candidate.dailyPollAnswer.choice
+          : getDeterministicPollChoice(candidate.id);
       return {
         ...sanitizePublicUser(candidate),
         isBoosted,
         distanceKm,
         superIntro: incomingSuperIntros.get(candidate.id) || null,
         incomingLikeNote,
+        todayPollChoice,
         matchPotential,
         likedByMe: myLikes.has(candidate.id),
         isMutualMatch: myLikes.has(candidate.id) && likedMe.has(candidate.id)
@@ -2560,6 +2637,7 @@ app.post('/api/billing/subscribe', authMiddleware, (req, res) => {
     planMonths: plan.months,
     item: `TalkDate ${plan.name} (${plan.months} ${plan.months === 1 ? 'Month' : 'Months'})`,
     amountCad: payWith === 'tokens' ? 0 : plan.priceCad,
+    taxInfo: payWith === 'tokens' ? null : calculateCanadianTax(plan.priceCad, user.location),
     tokensUsed: payWith === 'tokens' ? plan.priceTokens : 0,
     paymentMethod: payWith === 'tokens' ? 'TalkDate Tokens' : 'Card (CAD)',
     status: 'Paid'

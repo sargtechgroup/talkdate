@@ -15,6 +15,7 @@ import {
   Lock
 } from 'lucide-react';
 import { apiRequest } from '../api.js';
+import { computeProfileStrength } from '../profileStrength.js';
 
 function ProfileCard({ profile, flags, onLike, onOpenStory, onOpenChat }) {
   const [photoIdx, setPhotoIdx] = useState(0);
@@ -153,6 +154,11 @@ function ProfileCard({ profile, flags, onLike, onOpenStory, onOpenChat }) {
             <strong>Liked your {profile.incomingLikeNote.targetLabel}:</strong> &ldquo;{profile.incomingLikeNote.comment}&rdquo;
           </div>
         )}
+        {profile.samePollPick && (
+          <span className="badge badge-emerald" style={{ width: 'fit-content' }}>
+            Same Daily Poll Pick
+          </span>
+        )}
 
         {/* Up to 3 clean hobby chips */}
         <div className="chip-grid">
@@ -233,7 +239,7 @@ function ProfileCard({ profile, flags, onLike, onOpenStory, onOpenChat }) {
   );
 }
 
-export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, onOpenChat, showToast }) {
+export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, onGoToProfile, onOpenChat, onRequestVideoDate, showToast }) {
   const [profiles, setProfiles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedProfile, setSelectedProfile] = useState(null);
@@ -243,6 +249,35 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
   const [viewersData, setViewersData] = useState(null);
   const [successStories, setSuccessStories] = useState([]);
   const [nextEvent, setNextEvent] = useState(null);
+  const [sparkMatch, setSparkMatch] = useState(null);
+  const [dailyPoll, setDailyPoll] = useState(null);
+  const [samePollOnly, setSamePollOnly] = useState(false);
+
+  const profileStrength = computeProfileStrength(user);
+
+  async function loadDailyPoll() {
+    try {
+      const res = await apiRequest('/api/daily-poll');
+      setDailyPoll(res);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleVotePoll(choice) {
+    try {
+      const res = await apiRequest('/api/daily-poll/vote', {
+        method: 'POST',
+        body: JSON.stringify({ choice })
+      });
+      setDailyPoll({ poll: res.poll, myAnswer: res.myAnswer, stats: res.stats });
+      if (res.user) onUserUpdate?.(res.user);
+      showToast('Vote saved! Tap "Show My Matches" to filter singles who picked the same answer.');
+      loadProfiles();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
 
   async function loadNextEvent() {
     try {
@@ -355,6 +390,7 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
     }
     loadViewers();
     loadNextEvent();
+    loadDailyPoll();
   }
 
   async function handleDailyCheckIn() {
@@ -426,7 +462,7 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
         body: JSON.stringify({ targetUserId: profile.id })
       });
       if (res.mutualMatch) {
-        showToast(`It's a Mutual Match with @${profile.screenName}! You can now chat & send Paid Emojis.`);
+        setSparkMatch(profile);
       } else {
         showToast(`Sent a Like to @${profile.screenName}!`);
       }
@@ -459,7 +495,7 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
         })
       });
       if (res.mutualMatch) {
-        showToast(`It's a Match! Your note on ${targetLabel} was sent to Chat.`);
+        setSparkMatch(profile);
       } else {
         showToast(`Sent your Like + comment on ${targetLabel} to @${profile.screenName}!`);
       }
@@ -489,6 +525,88 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
       showToast(err.message);
     }
   }
+
+  const sparkOverlay = sparkMatch ? (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 2200,
+        background: 'radial-gradient(circle at 50% 35%, rgba(225, 29, 72, 0.92), rgba(31, 22, 38, 0.94))',
+        display: 'grid',
+        placeItems: 'center',
+        padding: 20
+      }}
+      onClick={() => setSparkMatch(null)}
+    >
+      <div
+        className="card spark-celebration-card"
+        style={{
+          maxWidth: 460,
+          width: '100%',
+          textAlign: 'center',
+          padding: '32px 24px',
+          background: '#fff'
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <span className="badge badge-rose" style={{ marginBottom: 10, fontSize: '0.78rem' }}>
+          IT&apos;S A SPARK!
+        </span>
+        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', margin: '14px 0 18px' }}>
+          <img
+            src={user?.photos?.[0] || 'https://images.unsplash.com/photo-1511367461989-f85a21fda167?auto=format&fit=crop&w=240&q=80'}
+            alt={user?.screenName}
+            style={{ width: 96, height: 96, borderRadius: '50%', objectFit: 'cover', border: '4px solid #fff', boxShadow: '0 8px 24px rgba(0,0,0,0.16)', marginRight: -16 }}
+          />
+          <div style={{ width: 42, height: 42, borderRadius: '50%', background: 'linear-gradient(135deg, #f43f5e, #be123c)', display: 'grid', placeItems: 'center', zIndex: 2, border: '3px solid #fff' }}>
+            <Heart size={20} fill="#fff" color="#fff" />
+          </div>
+          <img
+            src={sparkMatch.photos?.[0] || 'https://images.unsplash.com/photo-1511367461989-f85a21fda167?auto=format&fit=crop&w=240&q=80'}
+            alt={sparkMatch.screenName}
+            style={{ width: 96, height: 96, borderRadius: '50%', objectFit: 'cover', border: '4px solid #fff', boxShadow: '0 8px 24px rgba(0,0,0,0.16)', marginLeft: -16 }}
+          />
+        </div>
+        <h2 style={{ fontSize: '1.65rem', marginBottom: 6 }}>
+          You &amp; @{sparkMatch.screenName} Matched!
+        </h2>
+        <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem', marginBottom: 22 }}>
+          <strong>{sparkMatch.matchPotential?.overall || 85}% Chemistry</strong> — start talking face-to-face right now or send your first message!
+        </p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {onRequestVideoDate && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                const id = sparkMatch.id;
+                setSparkMatch(null);
+                onRequestVideoDate(id);
+              }}
+            >
+              Start a 5-Min Video Date Now
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-gold"
+            onClick={() => {
+              const p = sparkMatch;
+              setSparkMatch(null);
+              closeProfilePage();
+              onOpenChat(p);
+            }}
+          >
+            <MessageCircle size={16} /> Send First Message
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSparkMatch(null)}>
+            Keep Browsing
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
 
   // Full-Page Member Profile View (replaces the old modal)
   if (selectedProfile) {
@@ -833,12 +951,14 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
             <Ban size={15} /> Block User
           </button>
         </div>
+        {sparkOverlay}
       </div>
     );
   }
 
   return (
     <div>
+      {sparkOverlay}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
         <div>
           <h2 style={{ fontSize: '1.75rem' }}>Discover Matches</h2>
@@ -863,6 +983,80 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
           <strong>Preview Mode Active:</strong> Browse your matches freely! Complete your 500-word story in <strong>My Profile &amp; Matrix</strong> to unlock Likes &amp; Messaging.
         </div>
       )}
+
+      {/* Profile Strength Meter Banner (Compact, shown until 100%) */}
+      {profileStrength.score < 100 && (
+        <div className="card" style={{ marginBottom: 14, padding: '12px 16px', background: 'linear-gradient(135deg, #fff1f2, #fffbeb)', borderColor: '#fde68a', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <div style={{ fontSize: '0.86rem', fontWeight: 700, marginBottom: 5 }}>
+              Profile {profileStrength.score}% Complete — {profileStrength.missingItems[0]?.label} to get 3x more matches
+            </div>
+            <div className="word-meter" style={{ height: 7 }}>
+              <div className="word-meter-fill" style={{ width: `${profileStrength.score}%`, background: 'linear-gradient(90deg, #e11d48, #f59e0b)' }} />
+            </div>
+          </div>
+          {onGoToProfile && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={onGoToProfile}>
+              Complete Profile →
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Daily Fun Poll ("Today's Question") */}
+      {dailyPoll?.poll && (() => {
+        const total = (dailyPoll.stats?.countA || 0) + (dailyPoll.stats?.countB || 0) || 1;
+        const pctA = Math.round(((dailyPoll.stats?.countA || 0) / total) * 100);
+        const pctB = 100 - pctA;
+        return (
+          <div className="card" style={{ marginBottom: 16, padding: '14px 18px', background: '#ffffff' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+              <span className="badge badge-purple">TODAY&apos;S CANADIAN POLL</span>
+              {dailyPoll.myAnswer && (
+                <button
+                  type="button"
+                  className={`chip ${samePollOnly ? 'selected' : ''}`}
+                  style={{ fontSize: '0.74rem', padding: '4px 10px' }}
+                  onClick={() => setSamePollOnly((v) => !v)}
+                >
+                  {samePollOnly ? 'Showing Same Answer Only' : 'Show Singles Who Picked My Answer'}
+                </button>
+              )}
+            </div>
+            <div style={{ fontWeight: 700, fontSize: '1rem', marginBottom: 10 }}>{dailyPoll.poll.question}</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
+              {[
+                { key: 'A', label: dailyPoll.poll.optionA, pct: pctA },
+                { key: 'B', label: dailyPoll.poll.optionB, pct: pctB }
+              ].map((opt) => {
+                const picked = dailyPoll.myAnswer === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => handleVotePoll(opt.key)}
+                    className="soft-panel"
+                    style={{
+                      textAlign: 'left',
+                      padding: '10px 14px',
+                      borderColor: picked ? '#e11d48' : 'var(--border)',
+                      background: picked ? '#fff1f2' : 'var(--bg-subtle)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      fontWeight: picked ? 700 : 600,
+                      fontSize: '0.86rem'
+                    }}
+                  >
+                    <span>{picked ? '✓ ' : ''}{opt.label}</span>
+                    {dailyPoll.myAnswer && <strong style={{ color: '#be123c' }}>{opt.pct}%</strong>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Option 3: Next Live Video Event FOMO Countdown & RSVP Banner */}
       {nextEvent && (
@@ -1193,16 +1387,21 @@ export default function DiscoverView({ user, config, onUserUpdate, onGoToStore, 
         </div>
       ) : (
         <div className="profiles-grid">
-          {profiles.map((p) => (
-            <ProfileCard
-              key={p.id}
-              profile={p}
-              flags={flags}
-              onLike={handleLike}
-              onOpenStory={openProfileStory}
-              onOpenChat={onOpenChat}
-            />
-          ))}
+          {profiles
+            .filter((p) => !samePollOnly || !dailyPoll?.myAnswer || p.todayPollChoice === dailyPoll.myAnswer)
+            .map((p) => (
+              <ProfileCard
+                key={p.id}
+                profile={{
+                  ...p,
+                  samePollPick: Boolean(dailyPoll?.myAnswer && p.todayPollChoice === dailyPoll.myAnswer)
+                }}
+                flags={flags}
+                onLike={handleLike}
+                onOpenStory={openProfileStory}
+                onOpenChat={onOpenChat}
+              />
+            ))}
         </div>
       )}
 

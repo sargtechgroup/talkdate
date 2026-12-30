@@ -187,6 +187,39 @@ export const CLEAN_LAUNCH_FLAGS = [
   'bilingualEnFr'
 ];
 
+export const DAILY_POLLS = [
+  { id: 'poll-winter', question: 'Best Canadian winter first date?', optionA: 'Cozy ramen & warm drinks', optionB: 'Outdoor skating & hot chocolate' },
+  { id: 'poll-weekend', question: 'Ideal Saturday morning together?', optionA: 'Farmers market & fresh coffee', optionB: 'Early mountain trail hike' },
+  { id: 'poll-comm', question: 'How fast do you like to meet face-to-face?', optionA: '5-min video date right away', optionB: 'Chat for a couple days first' },
+  { id: 'poll-food', question: 'Cooking night at home or trying a new local spot?', optionA: 'Cook a homemade meal together', optionB: 'Discover a hidden local bistro' },
+  { id: 'poll-travel', question: 'Dream Canadian getaway?', optionA: 'Banff & Rocky Mountains', optionB: 'Old Quebec City & Montreal' },
+  { id: 'poll-pets', question: 'Saturday afternoon vibe?', optionA: 'Dog park & patio hang', optionB: 'Art gallery & live jazz' },
+  { id: 'poll-romance', question: 'What melts you faster?', optionA: 'Thoughtful handwritten note', optionB: 'Spontaneous surprise date night' }
+];
+
+export const CANADIAN_TAX_RATES = {
+  ON: { label: 'HST (13%)', rate: 0.13 },
+  BC: { label: 'GST (5%)', rate: 0.05 },
+  AB: { label: 'GST (5%)', rate: 0.05 },
+  QC: { label: 'GST+QST (14.975%)', rate: 0.14975 },
+  NS: { label: 'HST (14%)', rate: 0.14 },
+  NB: { label: 'HST (15%)', rate: 0.15 },
+  NL: { label: 'HST (15%)', rate: 0.15 },
+  PE: { label: 'HST (15%)', rate: 0.15 },
+  MB: { label: 'GST (5%)', rate: 0.05 },
+  SK: { label: 'GST (5%)', rate: 0.05 }
+};
+
+export function calculateCanadianTax(totalCad, location = '') {
+  const total = Number(Number(totalCad || 0).toFixed(2));
+  const parts = String(location || '').split(',');
+  const province = parts.length > 1 ? parts[1].trim().toUpperCase().slice(0, 2) : 'ON';
+  const info = CANADIAN_TAX_RATES[province] || { label: 'GST (5%)', rate: 0.05 };
+  const subtotalCad = Number((total / (1 + info.rate)).toFixed(2));
+  const taxCad = Number((total - subtotalCad).toFixed(2));
+  return { province, taxLabel: info.label, taxRate: info.rate, subtotalCad, taxCad, totalCad: total };
+}
+
 export const SEO_CITIES = [
   { slug: 'toronto', name: 'Toronto', province: 'ON', region: 'GTA' },
   { slug: 'vancouver', name: 'Vancouver', province: 'BC', region: 'Lower Mainland' },

@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Upload, Trash2, Save, Sliders, BadgeCheck, Camera, AlertTriangle, Star, Lock, Coins, Mic, Square } from 'lucide-react';
 import { apiRequest, uploadPhotos, countWords } from '../api.js';
+import { computeProfileStrength } from '../profileStrength.js';
 
 export default function ProfileView({ user, config, onUserUpdate, onAccountDeleted, showToast }) {
   const [form, setForm] = useState({
@@ -434,6 +435,8 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
     }
   }
 
+  const strength = computeProfileStrength({ ...user, ...form, selfieVerified: user.selfieVerified, voiceIntroUrl: voiceUrl || user.voiceIntroUrl });
+
   return (
     <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
@@ -446,6 +449,36 @@ export default function ProfileView({ user, config, onUserUpdate, onAccountDelet
         <button type="submit" className="btn btn-primary" disabled={saving || words < minWords}>
           <Save size={16} /> {saving ? 'Saving...' : 'Save Changes'}
         </button>
+      </div>
+
+      {/* Profile Strength Meter (0-100%) */}
+      <div className="card" style={{ background: strength.score >= 100 ? '#f0fdf4' : 'linear-gradient(135deg, #fff1f2, #fffbeb)', borderColor: strength.score >= 100 ? '#bbf7d0' : '#fde68a' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+          <strong>Profile Strength: {strength.score}% {strength.score >= 100 ? '— Complete!' : 'Complete'}</strong>
+          <span className={`badge ${strength.score >= 100 ? 'badge-emerald' : 'badge-gold'}`}>
+            {strength.score >= 100 ? 'Top Discover Visibility' : 'Hit 100% for 3x More Matches'}
+          </span>
+        </div>
+        <div className="word-meter" style={{ height: 10, marginBottom: 10 }}>
+          <div
+            className="word-meter-fill"
+            style={{
+              width: `${strength.score}%`,
+              background: strength.score >= 100 ? 'var(--emerald)' : 'linear-gradient(90deg, #e11d48, #f59e0b)'
+            }}
+          />
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: '0.78rem' }}>
+          {strength.checks.map((c) => (
+            <span
+              key={c.key}
+              className={`badge ${c.done ? 'badge-emerald' : 'badge-rose'}`}
+              style={{ opacity: c.done ? 0.9 : 1 }}
+            >
+              {c.done ? '✓' : '+'} {c.label} ({c.weight}%)
+            </span>
+          ))}
+        </div>
       </div>
 
       {/* 15-Second Voice Intro Audio Bio */}

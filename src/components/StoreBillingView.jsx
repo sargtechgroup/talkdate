@@ -220,6 +220,45 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
     }
   }
 
+  async function handleToggleAutoRenew() {
+    const next = user.subscription?.autoRenew === false;
+    setBusyId('autorenew');
+    try {
+      const res = await apiRequest('/api/billing/auto-renew', {
+        method: 'POST',
+        body: JSON.stringify({ enabled: next })
+      });
+      onUserUpdate(res.user);
+      showToast(next ? 'Helcim recurring auto-renew enabled.' : 'Auto-renew paused (access continues through current period).');
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function computeReceiptTax(inv) {
+    if (inv.taxInfo) return inv.taxInfo;
+    const total = Number(inv.amountCad || 0);
+    if (total <= 0) return null;
+    const locParts = String(user.location || '').split(',');
+    const prov = locParts.length > 1 ? locParts[1].trim().toUpperCase().slice(0, 2) : 'ON';
+    const rates = {
+      ON: { label: 'HST (13%)', rate: 0.13 },
+      BC: { label: 'GST (5%)', rate: 0.05 },
+      AB: { label: 'GST (5%)', rate: 0.05 },
+      QC: { label: 'GST+QST (14.975%)', rate: 0.14975 },
+      NS: { label: 'HST (14%)', rate: 0.14 },
+      NB: { label: 'HST (15%)', rate: 0.15 },
+      NL: { label: 'HST (15%)', rate: 0.15 },
+      PE: { label: 'HST (15%)', rate: 0.15 }
+    };
+    const info = rates[prov] || { label: 'GST (5%)', rate: 0.05 };
+    const subtotalCad = Number((total / (1 + info.rate)).toFixed(2));
+    const taxCad = Number((total - subtotalCad).toFixed(2));
+    return { province: prov, taxLabel: info.label, subtotalCad, taxCad, totalCad: total };
+  }
+
   async function handleBuyPack(pack, payWith = 'cad') {
     setBusyId(`${pack.id}-${payWith}`);
     try {
@@ -533,6 +572,9 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
                   ? ` • Until ${new Date(user.subscription.renewDate).toLocaleDateString()}`
                   : ''}
               </span>
+              <button className="btn btn-secondary btn-sm" onClick={handleToggleAutoRenew} disabled={busyId === 'autorenew'}>
+                {user.subscription?.autoRenew === false ? 'Enable Auto-Renew' : 'Auto-Renew ON (Helcim)'}
+              </button>
               <button className="btn btn-secondary btn-sm" onClick={handleCancel} disabled={busyId === 'cancel'}>
                 Cancel Plan
               </button>
@@ -815,9 +857,35 @@ export default function StoreBillingView({ user, config, onUserUpdate, showToast
                 <strong>{selectedReceipt.item}</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Payment Method:</span>
-                <strong>{selectedReceipt.paymentMethod || 'Card (CAD)'}</strong>
+                <span style={{ color: 'var(--text-muted)' }}>Merchant:</span>
+                <strong>Sarg Tech Group (TalkDate Canada)</strong>
               </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Payment Method:</span>
+                <strong>{selectedReceipt.paymentMethod || 'Helcim (CAD)'}</strong>
+              </div>
+              {selectedReceipt.helcimTransactionId && (
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: 'var(--text-muted)' }}>Helcim Transaction ID:</span>
+                  <strong>{selectedReceipt.helcimTransactionId}</strong>
+                </div>
+              )}
+              {(!selectedReceipt.tokensUsed || selectedReceipt.tokensUsed <= 0) && (() => {
+                const tx = computeReceiptTax(selectedReceipt);
+                if (!tx) return null;
+                return (
+                  <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: 'var(--text-muted)' }}>Subtotal (CAD):</span>
+                      <span>${tx.subtotalCad.toFixed(2)} CAD</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: 'var(--text-muted)' }}>{tx.province} {tx.taxLabel}:</span>
+                      <span>${tx.taxCad.toFixed(2)} CAD</span>
+                    </div>
+                  </>
+                );
+              })()}
               <hr style={{ border: 'none', borderTop: '1px solid var(--border)', margin: '4px 0' }} />
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.08rem' }}>
                 <strong>Total Paid:</strong>

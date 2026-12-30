@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   Heart,
   Compass,
@@ -19,14 +19,16 @@ import { enablePushNotifications } from './push.js';
 import { initNativePurchases } from './iap.js';
 import AuthView from './components/AuthView.jsx';
 import DiscoverView from './components/DiscoverView.jsx';
-import VideoDatingView from './components/VideoDatingView.jsx';
-import ChatView from './components/ChatView.jsx';
-import StoreBillingView from './components/StoreBillingView.jsx';
-import ProfileView from './components/ProfileView.jsx';
-import SupportView from './components/SupportView.jsx';
-import LegalView from './components/LegalView.jsx';
-import AdminView from './components/AdminView.jsx';
 import CookieBanner from './components/CookieBanner.jsx';
+
+// Route-level code splitting for sub-1s mobile initial load
+const VideoDatingView = lazy(() => import('./components/VideoDatingView.jsx'));
+const ChatView = lazy(() => import('./components/ChatView.jsx'));
+const StoreBillingView = lazy(() => import('./components/StoreBillingView.jsx'));
+const ProfileView = lazy(() => import('./components/ProfileView.jsx'));
+const SupportView = lazy(() => import('./components/SupportView.jsx'));
+const LegalView = lazy(() => import('./components/LegalView.jsx'));
+const AdminView = lazy(() => import('./components/AdminView.jsx'));
 
 export default function App() {
   const [config, setConfig] = useState(null);
@@ -602,10 +604,13 @@ export default function App() {
               config={config}
               onUserUpdate={setUser}
               onGoToStore={() => setTab('store')}
+              onGoToProfile={() => setTab('profile')}
               onOpenChat={openChatWith}
+              onRequestVideoDate={sendVideoDateRequest}
               showToast={showToast}
             />
           )}
+          <Suspense fallback={<div className="card" style={{ textAlign: 'center', padding: 48, color: 'var(--text-muted)' }}>Loading...</div>}>
           {tab === 'video' && (
             <VideoDatingView
               user={user}
@@ -669,6 +674,7 @@ export default function App() {
               showToast={showToast}
             />
           )}
+          </Suspense>
 
           <footer
             style={{
